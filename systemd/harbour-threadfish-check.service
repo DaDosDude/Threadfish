@@ -1,0 +1,13 @@
+[Unit]
+Description=Threadfish: look for new notifications
+# Only with "Also when Threadfish is closed" switched on (the app makes this
+# file; off by default). Without it nothing is started.
+ConditionPathExists=%h/.config/org.threadfish/harbour-threadfish/background-check
+
+[Service]
+Type=oneshot
+# Not an argument: Sailjail refuses a command line that differs from the .desktop file
+Environment=THREADFISH_CHECK=1
+ExecStart=/usr/bin/sailjail -p harbour-threadfish.desktop /usr/bin/harbour-threadfish
+TimeoutStartSec=120
+Nice=10

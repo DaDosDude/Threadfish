@@ -1,0 +1,88 @@
+<img src="icons/172x172/harbour-threadfish.png" alt="" width="96">
+
+# Threadfish
+
+Native Sailfish OS app for [Lemmy](https://join-lemmy.org) and [PieFed](https://join.piefed.social). It talks straight
+to your own server, with several accounts side by side, and nothing in between: no tracking, no extra services.
+
+Works with Lemmy 0.19, Lemmy 1.x and PieFed. The server type is found by itself.
+
+## Install
+
+Sailfish OS 5.1 or later, on a 64-bit phone (aarch64).
+
+**With [Harpoon](https://github.com/JuhaniLehtimaeki/Harpoon)** (installs it and keeps it up to date): add
+`https://github.com/DaDosDude/Threadfish`, or scan this code with **Scan QR code**:
+
+<img src="artwork/add-to-harpoon.png" alt="QR code: https://github.com/DaDosDude/Threadfish" width="180">
+
+**By hand:** download `harbour-threadfish-<version>.aarch64.rpm` from the
+[latest release](https://github.com/DaDosDude/Threadfish/releases/latest) and open it.
+
+## What it does
+
+**Reading**
+- Four ways to see a feed: cards, small cards, a compact list, or full-screen slides
+- Galleries you swipe through in the feed, GIFs, and videos that play in the app
+- Image viewer with zoom; save or share a picture
+- Comments with coloured depth lines, collapse, and a button to jump to the next thread
+- Keyword and community filters, hide read posts, NSFW hidden until you tap
+- The last feed opens at once, also offline
+
+**Taking part**
+- Post with pictures, comment, vote, save, crosspost, report; edit and delete your own
+- Markdown with a toolbar and preview, code blocks with a copy button, spoilers, tables
+- Inbox with replies, mentions and messages
+- Browse, search, subscribe to and block communities and people
+
+**Notifications**
+- For all your accounts: replies, mentions and messages, and for moderators and admins new reports and registrations
+- A tap opens the right account and page
+- Optional, off by default: also while Threadfish is closed, with a short check about every 15 minutes
+- The cover shows how many are waiting, on how many accounts
+
+**PieFed extras**
+- Polls, events, post flair, reactions, galleries
+- Get notified about new activity on a post, comment, community or person; follow people
+- On an older server, what it doesn't have is simply not there
+
+**Moderators and admins**
+- Report queue, mod log, remove, lock and pin, bans with a duration
+- Registration applications; purge (Lemmy)
+
+**Accounts**
+- Several accounts on different servers, switched with a tap; or look around without one
+- Two-factor login on Lemmy
+- Profile, account settings and block lists, changed on the server itself
+
+## Privacy
+
+- Threadfish connects to the servers you log in to or browse, and to wherever the pictures and videos in posts are hosted.
+- Videos from sites such as Streamable, Vimeo or PeerTube open in the browser. Playing them in the app is a setting, off by
+  default, because the app then contacts those sites.
+- Logins are kept encrypted, in Sailfish OS's own secrets storage.
+
+## Build
+
+With the Sailfish SDK:
+
+```sh
+mkdir -p build && cd build
+sfdk config --session target=SailfishOS-5.1.0.11-aarch64
+sfdk build ..
+```
+
+`scripts/build-rpms.sh` builds the release package into `dist/`.
+
+| | |
+|---|---|
+| `src/` | Networking, the three server APIs brought to one shape, logins, Markdown, notifications |
+| `qml/` | The interface (Sailfish Silica) |
+| `systemd/` | The timer for the optional check while the app is closed |
+
+## Licence
+
+Threadfish is free software under the [GNU GPL, version 3](LICENSE).
+
+Included: [md4c](https://github.com/mity/md4c) (MIT, `3rdparty/md4c/LICENSE.md`) and the emoji pictures of
+[Noto Emoji](https://github.com/googlefonts/noto-emoji) by Google (`emoji/LICENSE`).

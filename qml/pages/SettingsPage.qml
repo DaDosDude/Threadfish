@@ -1,0 +1,409 @@
+import QtQuick 2.0
+import Sailfish.Silica 1.0
+import "../components"
+import Sailfish.Pickers 1.0
+import "../components/Utils.js" as U
+
+Page {
+    id: page
+    readonly property var s: app.settings
+
+    function pick(title, options, current, cb, labels) {
+        var p = pageStack.push(Qt.resolvedUrl("SelectionPage.qml"), { title: title, options: options, current: current, labels: labels || [] })
+        p.selected.connect(cb)
+    }
+
+    Component {
+        id: importPicker
+        FilePickerPage {
+            nameFilters: ["*.json"]
+            onSelectedContentPropertiesChanged: {
+                var ok = app.importSettings(api.importSettings(selectedContentProperties.filePath))
+                app.notify(ok ? qsTr("Settings imported") : qsTr("Not a Threadfish settings file"))
+            }
+        }
+    }
+
+    SilicaFlickable {
+        id: flick
+        anchors.fill: parent
+        contentHeight: col.height + Theme.paddingLarge
+
+        Column {
+            id: col
+            width: parent.width
+
+            PageHeader { title: qsTr("Settings") }
+
+            ValueButton {
+                visible: api.loggedIn
+                label: qsTr("Account settings")
+                value: api.username + "@" + api.instance
+                description: qsTr("Profile, content, languages, blocks, password. Stored on the server.")
+                onClicked: pageStack.push(Qt.resolvedUrl("AccountSettingsPage.qml"))
+            }
+
+            SectionHeader { text: qsTr("Layout") }
+            ValueButton {
+                label: qsTr("Post view")
+                value: ({ card: qsTr("Card"), smallcard: qsTr("Small card"), list: qsTr("List"), slides: qsTr("Slides") })[app.pref("postView")] || app.pref("postView")
+                description: qsTr("For this account. Slides: one post per screen, swipe up for the next")
+                onClicked: page.pick(qsTr("Post view"), ["card", "smallcard", "list", "slides"], app.pref("postView"),
+                                     function(v) { app.setPref("postView", v) }, [qsTr("Card"), qsTr("Small card"), qsTr("List"), qsTr("Slides (swipe up)")])
+            }
+            TextSwitch {
+                text: qsTr("Solid background")
+                description: qsTr("Black with a dark ambience, white with a light one, instead of the ambience picture")
+                checked: s.solidBackground
+                onClicked: s.solidBackground = checked
+            }
+            TextSwitch {
+                text: qsTr("Colour emoji")
+                description: qsTr("Off: emoji in Sailfish's own outline style")
+                checked: s.colorEmoji
+                onClicked: s.colorEmoji = checked
+            }
+            TextSwitch {
+                text: qsTr("Show upvote percentage")
+                checked: s.showUpvotePercent
+                onClicked: s.showUpvotePercent = checked
+            }
+            TextSwitch {
+                text: qsTr("Comment navigation button")
+                description: qsTr("Tap: next top-level comment. Long-press: previous")
+                checked: s.commentNavButton
+                onClicked: s.commentNavButton = checked
+            }
+            Slider {
+                width: parent.width
+                minimumValue: 0.8
+                maximumValue: 1.4
+                stepSize: 0.05
+                value: s.fontScale
+                label: qsTr("Text size")
+                valueText: Math.round(value * 100) + "%"
+                onReleased: s.fontScale = value
+            }
+
+
+            SectionHeader { text: qsTr("Feed") }
+            ValueButton {
+                label: qsTr("Default feed")
+                value: app.pref("defaultListing") ? U.prettySort(app.pref("defaultListing")) : qsTr("Automatic")
+                description: qsTr("For this account. Automatic: Subscribed when logged in, otherwise All")
+                onClicked: page.pick(qsTr("Default feed"), [""].concat(api.listingTypes), app.pref("defaultListing"),
+                                     function(v) { app.setPref("defaultListing", v) })
+            }
+            ValueButton {
+                label: qsTr("Default post sort")
+                value: app.pref("defaultSort") ? U.prettySort(app.pref("defaultSort")) : qsTr("Server default")
+                description: qsTr("For this account, when its server supports it. Sorting the main feed also changes it.")
+                onClicked: page.pick(qsTr("Default post sort"), [""].concat(api.postSorts), app.pref("defaultSort"),
+                                     function(v) { app.setPref("defaultSort", v) })
+            }
+            ValueButton {
+                label: qsTr("Default comment sort")
+                value: app.pref("defaultCommentSort") ? U.prettySort(app.pref("defaultCommentSort")) : qsTr("Hot")
+                description: qsTr("For this account")
+                onClicked: page.pick(qsTr("Default comment sort"), [""].concat(api.commentSorts), app.pref("defaultCommentSort"),
+                                     function(v) { app.setPref("defaultCommentSort", v) })
+            }
+            TextSwitch {
+                text: qsTr("Show thumbnails")
+                checked: s.showThumbnails
+                onClicked: s.showThumbnails = checked
+            }
+            TextSwitch {
+                text: qsTr("Show scores")
+                checked: s.showScores
+                onClicked: s.showScores = checked
+            }
+            TextSwitch {
+                text: qsTr("Mark posts read when opened")
+                checked: s.markReadOnOpen
+                onClicked: s.markReadOnOpen = checked
+            }
+            TextSwitch {
+                text: qsTr("Mark read while scrolling")
+                description: qsTr("Posts you scroll past are marked read")
+                checked: s.markReadOnScroll
+                onClicked: s.markReadOnScroll = checked
+            }
+            TextSwitch {
+                text: qsTr("Hide read posts")
+                description: qsTr("In the front page feeds")
+                checked: s.hideRead
+                onClicked: s.hideRead = checked
+            }
+
+            SectionHeader { text: qsTr("Images and video") }
+            ValueButton {
+                label: qsTr("Image quality")
+                value: ({ auto: qsTr("Fit to screen"), saver: qsTr("Data saver"), full: qsTr("Original") })[s.imageQuality] || s.imageQuality
+                description: qsTr("Lemmy servers can send images scaled down to the screen size")
+                onClicked: page.pick(qsTr("Image quality"), ["auto", "saver", "full"], s.imageQuality,
+                                     function(v) { s.imageQuality = v }, [qsTr("Fit to screen"), qsTr("Data saver (half size)"), qsTr("Original")])
+            }
+            TextSwitch {
+                text: qsTr("Play videos in Slides")
+                description: qsTr("The current slide's video starts by itself")
+                checked: s.autoplaySlides
+                onClicked: s.autoplaySlides = checked
+            }
+            TextSwitch {
+                text: qsTr("Third-party videos in the app")
+                description: qsTr("Redgifs, Streamable, PeerTube and other video sites. Off: they open in the browser. On: the site is contacted when you tap play, or when such a slide is on screen in Slides, and sees your IP address.")
+                checked: s.thirdPartyVideos
+                onClicked: s.thirdPartyVideos = checked
+            }
+            TextSwitch {
+                text: qsTr("Videos without sound")
+                description: qsTr("The speaker button on a video changes this too")
+                checked: s.muteVideos
+                onClicked: s.muteVideos = checked
+            }
+            TextSwitch {
+                text: qsTr("Loop videos")
+                checked: s.loopVideos
+                onClicked: s.loopVideos = checked
+            }
+            Slider {
+                id: cacheSlider
+                width: parent.width
+                minimumValue: 0
+                maximumValue: 1000
+                stepSize: 50
+                value: imageCache.maxMB
+                label: qsTr("Image cache size")
+                valueText: value > 0 ? qsTr("%1 MB").arg(value) : qsTr("Off")
+                onReleased: imageCache.maxMB = value
+            }
+            ButtonLayout {
+                Button {
+                    id: clearButton
+                    property real used: imageCache.sizeMB()
+                    text: qsTr("Clear image cache (%1 MB)").arg(Math.round(used))
+                    onClicked: { imageCache.clear(); used = imageCache.sizeMB(); app.notify(qsTr("Image cache cleared")) }
+                }
+            }
+            Label {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                wrapMode: Text.Wrap
+                font.pixelSize: Theme.fontSizeExtraSmall
+                color: Theme.secondaryColor
+                text: qsTr("Cache size changes apply after restarting the app.")
+            }
+
+            SectionHeader { text: qsTr("Content") }
+            TextSwitch {
+                text: qsTr("Show NSFW posts")
+                checked: s.showNsfw
+                onClicked: s.showNsfw = checked
+            }
+            TextSwitch {
+                text: qsTr("Hide NSFW images")
+                description: qsTr("Images in NSFW posts stay hidden until opened")
+                checked: s.blurNsfw
+                onClicked: s.blurNsfw = checked
+            }
+            TextSwitch {
+                text: qsTr("Open fediverse links in the app")
+                description: qsTr("Posts, comments, communities and users on any Lemmy or PieFed instance")
+                checked: s.openLinksInApp
+                onClicked: s.openLinksInApp = checked
+            }
+
+            SectionHeader { text: qsTr("Reading") }
+            TextSwitch {
+                text: qsTr("Hide bot accounts")
+                description: qsTr("Bot posts are dropped from feeds; bot comments fold to one line")
+                checked: s.hideBots
+                onClicked: s.hideBots = checked
+            }
+            TextSwitch {
+                text: qsTr("Collapse replies by default")
+                description: qsTr("Only top-level comments are open; tap one to show its replies")
+                checked: s.collapseReplies
+                onClicked: s.collapseReplies = checked
+            }
+            TextSwitch {
+                text: qsTr("Show avatars")
+                description: qsTr("Off: letters instead of pictures in lists")
+                checked: s.showAvatars
+                onClicked: s.showAvatars = checked
+            }
+            TextSwitch {
+                text: qsTr("Show instance names")
+                description: qsTr("name@instance for users and communities")
+                checked: s.showInstanceNames
+                onClicked: s.showInstanceNames = checked
+            }
+            TextSwitch {
+                visible: api.software === "piefed"
+                text: qsTr("Hide microblogs in Local")
+                description: qsTr("PieFed: leave out Mastodon-style posts (the local \"microblogs\" community) from the Local feed, like the website does")
+                checked: s.hideMicroblogs
+                onClicked: s.hideMicroblogs = checked
+            }
+            TextSwitch {
+                text: qsTr("Remember sort per community")
+                checked: s.rememberCommunitySort
+                onClicked: s.rememberCommunitySort = checked
+            }
+            ValueButton {
+                label: qsTr("Open web links")
+                value: s.openLinksWith === "inapp" ? qsTr("In the app") : qsTr("In the browser")
+                description: qsTr("Fediverse links follow the setting under Content")
+                onClicked: page.pick(qsTr("Open web links"), ["external", "inapp"], s.openLinksWith,
+                                     function(v) { s.openLinksWith = v }, [qsTr("In the browser"), qsTr("In the app")])
+            }
+
+            SectionHeader { text: qsTr("Behaviour") }
+            TextSwitch {
+                text: qsTr("Ask before discarding drafts")
+                description: qsTr("Unsent posts, comments and messages need the close button instead of the back swipe")
+                checked: s.confirmDiscard
+                onClicked: s.confirmDiscard = checked
+            }
+            TextSwitch {
+                text: qsTr("Haptic feedback")
+                description: qsTr("A tick when you vote or save")
+                checked: s.haptics
+                onClicked: s.haptics = checked
+            }
+            TextSwitch {
+                text: qsTr("Upvote when saving")
+                checked: s.upvoteOnSave
+                onClicked: s.upvoteOnSave = checked
+            }
+            TextSwitch {
+                text: qsTr("Show read items in the inbox")
+                description: qsTr("Off: only unread replies, mentions and messages")
+                checked: s.inboxShowRead
+                onClicked: s.inboxShowRead = checked
+            }
+
+            SectionHeader { text: qsTr("Filters") }
+            TextField {
+                width: parent.width
+                label: qsTr("Hide titles containing (comma-separated)")
+                placeholderText: label
+                text: s.filterKeywords
+                onActiveFocusChanged: if (!activeFocus) s.filterKeywords = text
+                EnterKey.onClicked: { s.filterKeywords = text; focus = false }
+            }
+            TextField {
+                width: parent.width
+                label: qsTr("Fold comments containing (comma-separated)")
+                placeholderText: label
+                text: s.filterCommentKeywords
+                onActiveFocusChanged: if (!activeFocus) s.filterCommentKeywords = text
+                EnterKey.onClicked: { s.filterCommentKeywords = text; focus = false }
+            }
+            TextField {
+                width: parent.width
+                label: qsTr("Hide communities in front feeds (name or name@host)")
+                placeholderText: label
+                text: s.filterCommunities
+                inputMethodHints: Qt.ImhNoAutoUppercase
+                onActiveFocusChanged: if (!activeFocus) s.filterCommunities = text
+                EnterKey.onClicked: { s.filterCommunities = text; focus = false }
+            }
+
+            SectionHeader { text: qsTr("Notifications") }
+            TextSwitch {
+                text: qsTr("Notifications on the phone")
+                description: qsTr("For all your accounts: everything new in the inbox, and reports and registrations if you moderate. Checked while the app is running.")
+                checked: s.notifications
+                onClicked: s.notifications = checked
+            }
+            TextSwitch {
+                text: qsTr("Also when Threadfish is closed")
+                description: qsTr("A short check in the background, every 15 minutes or at the interval below if that is longer. Uses a little battery.")
+                enabled: s.notifications
+                checked: s.notifyClosed
+                onClicked: s.notifyClosed = checked
+            }
+            Slider {
+                width: parent.width
+                minimumValue: 5
+                maximumValue: 60
+                stepSize: 5
+                value: s.pollMinutes
+                label: qsTr("Check interval")
+                valueText: qsTr("%1 min").arg(value)
+                onReleased: s.pollMinutes = value
+            }
+
+            ButtonLayout {
+                Button {
+                    text: qsTr("Run setup again")
+                    onClicked: pageStack.push(Qt.resolvedUrl("SetupPage.qml"), { firstRun: false })
+                }
+            }
+
+            SectionHeader { text: qsTr("Security") }
+            Label {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                wrapMode: Text.Wrap
+                font.pixelSize: Theme.fontSizeSmall
+                color: Theme.highlightColor
+                text: api.tokenStorage === "secrets" ? qsTr("Logins are kept encrypted in Sailfish Secrets.")
+                    : api.tokenStorage === "locked" ? qsTr("Saved logins are locked. They unlock shortly after the device is unlocked.")
+                    : qsTr("Logins are encrypted in the app's settings with a key tied to this device.")
+            }
+            ButtonLayout {
+                Button {
+                    visible: api.tokenStorage === "locked"
+                    text: qsTr("Unlock now")
+                    onClicked: api.unlockTokens(true)
+                }
+            }
+
+            SectionHeader { text: qsTr("Backup") }
+            ButtonLayout {
+                Button {
+                    text: qsTr("Export settings")
+                    onClicked: {
+                        var path = api.exportSettings(app.exportableSettings())
+                        app.notify(path ? qsTr("Saved to %1").arg(path) : qsTr("Could not write the file"))
+                    }
+                }
+                Button {
+                    text: qsTr("Import settings")
+                    onClicked: pageStack.push(importPicker)
+                }
+            }
+            Label {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                wrapMode: Text.Wrap
+                font.pixelSize: Theme.fontSizeExtraSmall
+                color: Theme.secondaryColor
+                text: qsTr("App settings, favourites, filters and per-community sorts, as a file in Documents/Threadfish. Accounts and logins are not included.")
+            }
+
+            SectionHeader { text: qsTr("About") }
+            Label {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                wrapMode: Text.Wrap
+                font.pixelSize: Theme.fontSizeSmall
+                color: Theme.secondaryHighlightColor
+                text: qsTr("Threadfish %1 — Lemmy and PieFed client for Sailfish OS.").arg(appVersion)
+                      + (api.ready ? "\n" + qsTr("Connected to %1 (%2 %3, %4)").arg(api.instance).arg(api.software).arg(api.softwareVersion).arg(api.apiLabel) : "")
+            }
+            Label {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                wrapMode: Text.Wrap
+                font.pixelSize: Theme.fontSizeExtraSmall
+                color: Theme.secondaryColor
+                text: qsTr("Markdown rendering by md4c (MIT).")
+            }
+        }
+        VerticalScrollDecorator {}
+    }
+}

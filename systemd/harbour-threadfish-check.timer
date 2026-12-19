@@ -1,0 +1,10 @@
+[Unit]
+Description=Threadfish: look for new notifications
+
+[Timer]
+OnCalendar=*:0/15
+AccuracySec=2min
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target

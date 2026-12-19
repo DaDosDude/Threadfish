@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.1
+X-Nemo-Application-Type=silica-qt5
+Icon=harbour-threadfish
+Exec=harbour-threadfish
+Name=Threadfish
+Comment=Lemmy and PieFed client
+
+[X-Sailjail]
+Permissions=Internet;Audio;Pictures;Documents;Secrets;WebView
+OrganizationName=org.threadfish
+ApplicationName=harbour-threadfish
+ExecDBus=harbour-threadfish
