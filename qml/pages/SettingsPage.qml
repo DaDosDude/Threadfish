@@ -350,9 +350,8 @@ Page {
                 wrapMode: Text.Wrap
                 font.pixelSize: Theme.fontSizeSmall
                 color: Theme.highlightColor
-                text: api.tokenStorage === "secrets" ? qsTr("Logins are kept encrypted in Sailfish Secrets.")
-                    : api.tokenStorage === "locked" ? qsTr("Saved logins are locked. They unlock shortly after the device is unlocked.")
-                    : qsTr("Logins are encrypted in the app's settings with a key tied to this device.")
+                text: api.tokenStorage === "locked" ? qsTr("Logins saved by an older version are still locked by Sailfish OS. Unlock them once, from then on Threadfish keeps them itself.")
+                    : qsTr("Logins are stored encrypted, in Threadfish's own space on this phone.")
             }
             ButtonLayout {
                 Button {

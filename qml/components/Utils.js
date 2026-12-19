@@ -108,6 +108,12 @@ function thumb(url, px) {
     if (proxied) {
         var real = ""
         try { real = decodeURIComponent(proxied[1]) } catch (e) { }
+        // Some servers (lemmy.zip) answer with AVIF, whatever the original is. Asked for a
+        // format they give that, scaled too. GIFs are left alone; WebP keeps transparency.
+        if (!NO_DECODER.test(real) && !/\.gif$/i.test(real) && !/[?&](format|file_type)=/.test(url)) {
+            var v4 = /\/api\/v4\//.test(url)
+            return url + (px > 0 ? (v4 ? "&max_size=" : "&thumbnail=") + Math.round(px) : "") + (v4 ? "&file_type=webp" : "&format=webp")
+        }
         if (!NO_DECODER.test(real) || !/^https?:\/\/[^\/]+\/(pictrs\/image|api\/v4\/image)\/[^\/?#]+$/i.test(real)) return url
         url = real
     }

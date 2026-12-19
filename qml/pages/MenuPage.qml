@@ -34,6 +34,9 @@ Page {
         if (feedPage) { feedPage.listingType = listingType; feedPage.reload() }
         pageStack.navigateBack()
     }
+    // A login saved by 0.8.8 or older that Sailfish Secrets hasn't unlocked since the
+    // phone restarted: the account is still there. Unlocked once, the app keeps it itself.
+    readonly property bool locked: api.currentAccount >= 0 && !api.loggedIn && api.tokenStorage === "locked"
     readonly property string myAvatar: api.currentAccount >= 0 && api.accounts[api.currentAccount] ? api.accounts[api.currentAccount].avatar : ""
     onAccountsOpenChanged: if (accountsOpen) api.refreshAvatars()
     function switchTo(i) {
@@ -67,7 +70,8 @@ Page {
             BackgroundItem {
                 width: parent.width
                 height: Theme.itemSizeLarge
-                onClicked: if (api.accounts.length > 1) page.accountsOpen = !page.accountsOpen
+                onClicked: if (page.locked) api.unlockTokens(true)
+                           else if (api.accounts.length > 1) page.accountsOpen = !page.accountsOpen
                            else page.go("accounts")
                 Avatar {
                     id: me
@@ -82,13 +86,14 @@ Page {
                               rightMargin: Theme.horizontalPageMargin; verticalCenter: parent.verticalCenter }
                     EmojiLabel {
                         width: parent.width
-                        plain: api.loggedIn ? (api.site.displayName || api.username) : qsTr("Anonymous")
+                        plain: api.loggedIn ? (api.site.displayName || api.username) : page.locked ? api.username : qsTr("Anonymous")
                         truncationMode: TruncationMode.Fade
                         color: Theme.highlightColor
                     }
                     Label {
                         width: parent.width
-                        text: (api.loggedIn ? api.username + "@" : "") + api.instance + " · " + api.software
+                        text: page.locked ? qsTr("Login is locked · tap to unlock")
+                            : (api.loggedIn ? api.username + "@" : "") + api.instance + " · " + api.software
                               + (api.accounts.length > 1 ? (page.accountsOpen ? " ▴" : " ▾") : "")
                         truncationMode: TruncationMode.Fade
                         font.pixelSize: Theme.fontSizeExtraSmall

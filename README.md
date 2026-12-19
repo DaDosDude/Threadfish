@@ -62,7 +62,9 @@ Sailfish OS 5.1 or later, on a 64-bit phone (aarch64).
 - Threadfish connects to the servers you log in to or browse, and to wherever the pictures and videos in posts are hosted.
 - Videos from sites such as Streamable, Vimeo or PeerTube open in the browser. Playing them in the app is a setting, off by
   default, because the app then contacts those sites.
-- Logins are kept encrypted, in Sailfish OS's own secrets storage.
+- Logins are stored encrypted on your phone, in Threadfish's own space, never as readable text. The key is on the phone as
+  well, so someone with full access to its files could still get at them. Use a screen lock, and log out on the website
+  if you lose your phone.
 
 ## Build
 

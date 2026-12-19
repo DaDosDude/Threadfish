@@ -1,5 +1,5 @@
 TARGET = harbour-threadfish
-VERSION = 0.8.8
+VERSION = 0.8.9
 
 CONFIG += sailfishapp c++11
 QT += network qml dbus
@@ -8,7 +8,7 @@ QMAKE_CFLAGS += -std=c99
 
 INCLUDEPATH += src 3rdparty/md4c
 
-# Login tokens go into Sailfish Secrets when the library is available
+# Logins of 0.8.8 and older are moved out of Sailfish Secrets when the library is available
 # (always on the device); otherwise into QSettings.
 packagesExist(sailfishsecrets) {
     # link_pkgconfig runs before sailfishapp.prf adds its own PKGCONFIG,

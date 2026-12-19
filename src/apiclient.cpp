@@ -577,7 +577,9 @@ void ApiClient::keepAvatar(const QString &accountKey, const QString &url)
     if (s.value(urlKey).toString() == url && QFile::exists(path))
         return;
     QString small = url;                                    // Lemmy scales it, and converts what the phone can't read
-    if (!url.contains(QLatin1Char('?'))) {
+    if (url.contains(QLatin1String("/image_proxy?")) && !url.endsWith(QLatin1String(".gif"), Qt::CaseInsensitive)) {
+        small += QStringLiteral("&thumbnail=256&format=webp");
+    } else if (!url.contains(QLatin1Char('?'))) {
         if (url.contains(QLatin1String("/pictrs/image/")))
             small += QStringLiteral("?thumbnail=256&format=jpg");
         else if (url.contains(QLatin1String("/api/v4/image/")))
@@ -707,7 +709,7 @@ bool ApiClient::canModerate(int communityId) const
 }
 
 // Account metadata lives in QSettings; tokens live in the TokenStore
-// (Sailfish Secrets on the device). Older versions kept the token inside
+// (encrypted, see tokenstore.h). Older versions kept the token inside
 // each account entry; those are moved into the store on first start.
 void ApiClient::loadAccounts()
 {
@@ -764,8 +766,17 @@ void ApiClient::loadTokens(bool allowInteraction)
             if (!m_tokens.contains(it.key()))
                 m_tokens.insert(it.key(), it.value());
         m_tokensLoaded = false;
-        if (!m_tokenRetry->isActive())
+        // Every account has its login already (made after the restart): what is
+        // still locked is older, nothing to wait for.
+        bool complete = o == TokenStore::Locked;
+        for (const QVariant &v : m_accounts)
+            complete = complete && m_tokens.contains(accountKeyOf(v.toMap()));
+        if (complete && m_store->save(m_tokens) == TokenStore::Succeeded) {
+            m_tokensLoaded = m_tokensSaved = true;
+            m_tokenRetry->stop();
+        } else if (!m_tokenRetry->isActive()) {
             m_tokenRetry->start();
+        }
     }
     emit tokenStorageChanged();
 }

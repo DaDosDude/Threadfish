@@ -90,7 +90,7 @@ public:
     int unread() const { return m_unread.value(QStringLiteral("total")).toInt(); }
     QVariantMap unreadDetail() const { return m_unread; }
     QVariantMap unreadAll() const;
-    QString tokenStorage() const;     // "secrets" | "encrypted" | "locked"
+    QString tokenStorage() const;     // "encrypted" | "locked" (an older version's logins, not unlocked yet)
     bool isAdmin() const { return loggedIn() && m_site.value(QStringLiteral("isAdmin")).toBool(); }
     bool isModerator() const { return isAdmin() || (loggedIn() && !m_site.value(QStringLiteral("moderates")).toList().isEmpty()); }
     QVariantMap modCaps() const { return ready() ? m_backend->modCaps() : QVariantMap(); }

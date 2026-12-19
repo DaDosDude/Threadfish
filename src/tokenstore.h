@@ -8,18 +8,18 @@
 // Where login tokens live: all accounts' tokens as one map
 // { accountKey: token }.
 //
-// With HAVE_SAILFISH_SECRETS this is one Sailfish Secrets standalone
-// device-lock secret, with FallbackTokenStore keeping tokens encrypted while
-// Secrets is locked or unreachable. Without it (host tests, builds without
-// the library) the map is encrypted into QSettings by
-// EncryptedSettingsTokenStore. Tokens are never written in plain text.
+// They are kept encrypted in the app's own settings (OwnTokenStore around
+// EncryptedSettingsTokenStore), never in plain text. Up to 0.8.8 they were in
+// Sailfish Secrets; that locks after every restart until the security code is
+// entered, so people looked logged out and the background check had no logins.
+// What is still there is moved over, with HAVE_SAILFISH_SECRETS.
 class TokenStore
 {
 public:
     enum Outcome { Succeeded, NotFound, Locked, Failed };
 
     virtual ~TokenStore() {}
-    virtual QString kind() const = 0;      // "secrets" | "encrypted"
+    virtual QString kind() const = 0;
     // allowInteraction: let the daemon show the system unlock prompt when the
     // collection is still locked after boot.
     // The whole map; Locked may still fill in tokens kept meanwhile.
@@ -35,13 +35,13 @@ public:
     static TokenStore *(*factory)();
 };
 
-// Fallback: tokens encrypted in QSettings ("tokensEnc").
+// Tokens encrypted in QSettings ("tokensEnc").
 //
 // The 256-bit key lives in its own file (AppDataLocation/token.key, mode
 // 0600), apart from the settings file: the settings file alone (copied,
 // pasted into a bug report) does not reveal the tokens. It cannot protect
 // against something running as the same user with both files, or a backup
-// holding both; Sailfish Secrets is the stronger option where available.
+// holding both.
 // (Binding to /etc/machine-id was dropped: Sailjail doesn't expose it.)
 //
 // Construction (Qt 5.6 has no cipher API, only hashes/HMAC):
@@ -73,35 +73,27 @@ private:
     QByteArray m_oldEncKey, m_oldMacKey;    // machine-id keys of 0.8.5 and older (read only)
 };
 
-// The primary store (Sailfish Secrets) with an encrypted QSettings copy
-// ("tokensPending") for whatever it can't take right now:
-//   locked after boot: logins made meanwhile wait there (savePending) and
-//     are merged in once it opens;
-//   unreachable (no daemon, e.g. the emulator): the copy is the store, and
-//     moves over when Secrets answers again.
-// A copy saved from a session that had read Secrets replaces its content
-// (account removals carry over); one saved without that ("partial") only
-// adds or updates tokens.
-class FallbackTokenStore : public TokenStore
+// Where the logins are now: the encrypted copy in the app's settings. Also empties
+// the places older versions used, in this order of trust:
+//   "tokensPending": logins parked while Secrets was locked or unreachable;
+//   Sailfish Secrets: read once. Still locked: load() says Locked (with what is
+//     known), the app offers to unlock, and the next load moves the rest.
+// The old place is only cleared after the new copy has been written.
+class OwnTokenStore : public TokenStore
 {
 public:
-    // Takes ownership of both.
-    FallbackTokenStore(TokenStore *primary, EncryptedSettingsTokenStore *pending);
-    ~FallbackTokenStore();
-    QString kind() const override;
+    // Takes ownership of secrets (may be null: nothing to move).
+    explicit OwnTokenStore(TokenStore *secrets);
+    ~OwnTokenStore();
+    QString kind() const override { return QStringLiteral("encrypted"); }
     Outcome load(QVariantMap *tokens, bool allowInteraction) override;
-    Outcome save(const QVariantMap &tokens) override;
+    Outcome save(const QVariantMap &tokens) override;           // the whole map: nothing left to move
     Outcome savePending(const QVariantMap &additions) override;
 
 private:
-    bool readPending(QVariantMap *tokens, bool *partial);
-    Outcome writePending(const QVariantMap &tokens, bool partial);
-    void clearPending();
-
-    TokenStore *m_primary;
-    EncryptedSettingsTokenStore *m_pending;
-    bool m_primaryOk = false;       // the last call reached the primary store
-    bool m_readPrimary = false;     // this session's map started from the primary's content
+    TokenStore *m_secrets;
+    EncryptedSettingsTokenStore m_own, m_parked;
+    bool m_unreachable = false;     // Secrets didn't answer: it may still hold logins
 };
 
 #endif

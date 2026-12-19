@@ -653,7 +653,11 @@ ApplicationWindow {
     Timer {
         id: openSoon
         interval: 300; repeat: true; running: true      // once at the start, then per tap
-        onTriggered: if (!pageStack.busy && pageStack.currentPage) { stop(); app.syncNotifyOptions(); app.openNotification() }
+        onTriggered: if (!pageStack.busy && pageStack.currentPage) { 
+            stop(); app.syncNotifyOptions(); app.openNotification()
+            if (api.currentAccount >= 0 && !api.loggedIn && api.tokenStorage === "locked")
+                app.notify(qsTr("Your login is still locked by Sailfish OS. Swipe left and tap your account to unlock it, this is needed only once."))
+        }
     }
     Connections { target: typeof phone !== "undefined" ? phone : null; ignoreUnknownSignals: true; onOpened: openSoon.start() }
 

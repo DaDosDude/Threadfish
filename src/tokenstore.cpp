@@ -196,115 +196,102 @@ TokenStore::Outcome EncryptedSettingsTokenStore::save(const QVariantMap &tokens)
 }
 
 // ---------------------------------------------------------------------------
-static const char kPartialKey[] = "tokensPendingPartial";
+static const char kParkedPartial[] = "tokensPendingPartial";   // written by 0.8.8 and older
+static const char kMoved[] = "tokensMoved";                    // Secrets has nothing we still need
+static const char kOldCopy[] = "tokensOldCopy";                // but couldn't be emptied yet
 
-FallbackTokenStore::FallbackTokenStore(TokenStore *primary, EncryptedSettingsTokenStore *pending)
-    : m_primary(primary), m_pending(pending)
+OwnTokenStore::OwnTokenStore(TokenStore *secrets)
+    : m_secrets(secrets), m_parked(QString(), QStringLiteral("tokensPending"))
 {
 }
 
-FallbackTokenStore::~FallbackTokenStore()
+OwnTokenStore::~OwnTokenStore()
 {
-    delete m_primary;
-    delete m_pending;
+    delete m_secrets;
 }
 
-QString FallbackTokenStore::kind() const
+TokenStore::Outcome OwnTokenStore::load(QVariantMap *tokens, bool allowInteraction)
 {
-    return m_primaryOk ? m_primary->kind() : m_pending->kind();
-}
+    QVariantMap own;
+    if (m_own.load(&own, false) == Failed)
+        return Failed;
+    QSettings s;
+    bool changed = false, moved = !m_secrets || s.value(QLatin1String(kMoved), false).toBool(), emptySecrets = false;
+    Outcome result = Succeeded;
 
-bool FallbackTokenStore::readPending(QVariantMap *tokens, bool *partial)
-{
-    if (!m_pending->contains())
-        return false;
-    QVariantMap t;
-    if (m_pending->load(&t, false) != Succeeded)
-        return false;               // unreadable (other device): nothing to add
-    *tokens = t;
-    *partial = QSettings().value(QLatin1String(kPartialKey), true).toBool();
-    return true;
-}
-
-TokenStore::Outcome FallbackTokenStore::writePending(const QVariantMap &tokens, bool partial)
-{
-    const Outcome o = m_pending->save(tokens);
-    if (o == Succeeded) {
-        QSettings s;
-        s.setValue(QLatin1String(kPartialKey), partial);
+    if (m_parked.contains()) {
+        QVariantMap parked;
+        if (m_parked.load(&parked, false) == Succeeded) {
+            // Not partial: the whole map of a session that had read Secrets too.
+            if (!s.value(QLatin1String(kParkedPartial), true).toBool()) {
+                own = parked;
+                moved = true;
+            }
+            for (auto it = parked.constBegin(); it != parked.constEnd(); ++it)
+                own.insert(it.key(), it.value());
+        }
+        changed = true;
+    }
+    m_unreachable = false;
+    if (!moved) {
+        QVariantMap old;
+        const Outcome o = m_secrets->load(&old, allowInteraction);
+        if (o == Succeeded || o == NotFound) {
+            for (auto it = old.constBegin(); it != old.constEnd(); ++it)
+                if (!own.contains(it.key()))            // a later login wins
+                    own.insert(it.key(), it.value());
+            moved = changed = true;
+            emptySecrets = o == Succeeded;
+        } else if (o == Locked) {
+            result = Locked;
+        } else {
+            m_unreachable = true;                       // asked again at the next start
+        }
+    }
+    if (changed && m_own.save(own) == Succeeded) {
+        m_parked.clear();
+        s.remove(QLatin1String(kParkedPartial));
+        if (moved)
+            s.setValue(QLatin1String(kMoved), true);
+        if (emptySecrets)
+            s.setValue(QLatin1String(kOldCopy), true);
         s.sync();
     }
-    return o;
+    if (m_secrets && s.value(QLatin1String(kOldCopy), false).toBool()
+            && m_secrets->save(QVariantMap()) == Succeeded)
+        s.remove(QLatin1String(kOldCopy));
+    *tokens = own;
+    return result == Locked ? Locked : own.isEmpty() ? NotFound : Succeeded;
 }
 
-void FallbackTokenStore::clearPending()
+TokenStore::Outcome OwnTokenStore::save(const QVariantMap &tokens)
 {
-    m_pending->clear();
+    const Outcome o = m_own.save(tokens);
+    if (o != Succeeded)
+        return o;
+    m_parked.clear();
     QSettings s;
-    s.remove(QLatin1String(kPartialKey));
+    s.remove(QLatin1String(kParkedPartial));
+    if (m_secrets && !m_unreachable && !s.value(QLatin1String(kMoved), false).toBool()) {
+        s.setValue(QLatin1String(kMoved), true);
+        s.setValue(QLatin1String(kOldCopy), true);      // it was locked: emptied when it opens
+    }
     s.sync();
+    return Succeeded;
 }
 
-TokenStore::Outcome FallbackTokenStore::load(QVariantMap *tokens, bool allowInteraction)
+TokenStore::Outcome OwnTokenStore::savePending(const QVariantMap &additions)
 {
-    QVariantMap pending;
-    bool partial = true;
-    const bool hasPending = readPending(&pending, &partial);
-    QVariantMap stored;
-    const Outcome o = m_primary->load(&stored, allowInteraction);
-    if (o == Succeeded || o == NotFound) {
-        m_primaryOk = true;
-        m_readPrimary = true;
-        if (!hasPending) {
-            *tokens = stored;
-            return o;
-        }
-        QVariantMap merged = partial ? stored : QVariantMap();
-        for (auto it = pending.constBegin(); it != pending.constEnd(); ++it)
-            merged.insert(it.key(), it.value());
-        if (m_primary->save(merged) == Succeeded)
-            clearPending();         // moved over
-        *tokens = merged;
-        return Succeeded;
-    }
-    m_primaryOk = false;
-    if (o == Locked) {
-        // usable meanwhile; the caller retries for the rest
-        if (hasPending)
-            *tokens = pending;
-        return Locked;
-    }
-    // Unreachable: the encrypted copy is the store for now.
-    m_readPrimary = false;
-    if (hasPending)
-        *tokens = pending;
-    return hasPending ? Succeeded : NotFound;
-}
-
-TokenStore::Outcome FallbackTokenStore::save(const QVariantMap &tokens)
-{
-    if (m_primary->save(tokens) == Succeeded) {
-        m_primaryOk = true;
-        clearPending();
-        return Succeeded;
-    }
-    m_primaryOk = false;
-    return writePending(tokens, !m_readPrimary);
-}
-
-TokenStore::Outcome FallbackTokenStore::savePending(const QVariantMap &additions)
-{
-    QVariantMap pending;
-    bool partial = true;
-    if (!readPending(&pending, &partial))
-        partial = true;
+    QVariantMap own;
+    if (m_own.load(&own, false) == Failed)
+        return Failed;
     for (auto it = additions.constBegin(); it != additions.constEnd(); ++it)
-        pending.insert(it.key(), it.value());
-    return writePending(pending, partial);
+        own.insert(it.key(), it.value());
+    return m_own.save(own);
 }
 
 #ifdef HAVE_SAILFISH_SECRETS
-// Patterned on harbour-readeck's SecretsCredentialStore, which documents the
+// Only read and emptied now (OwnTokenStore). Patterned on harbour-readeck's SecretsCredentialStore, which documents the
 // device findings: StandaloneDeviceLockSecret needs explicit plugin names;
 // a secret cannot be overwritten, only deleted and stored again; right after
 // boot the collection reports Locked/Busy for a while.
@@ -420,14 +407,13 @@ TokenStore *TokenStore::create()
 {
     if (factory)
         return factory();
-    return new FallbackTokenStore(new SecretsTokenStore,
-                                  new EncryptedSettingsTokenStore(QString(), QStringLiteral("tokensPending")));
+    return new OwnTokenStore(new SecretsTokenStore);
 }
 #else
 TokenStore *TokenStore::create()
 {
     if (factory)
         return factory();
-    return new EncryptedSettingsTokenStore;
+    return new OwnTokenStore(nullptr);
 }
 #endif
