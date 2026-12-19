@@ -9,6 +9,7 @@ Page {
     property string title
     property var options: []
     property var labels: []            // optional display text per option
+    property var sections: ({})        // optional: index of an option -> title above it
     property string current
     signal selected(string value)
 
@@ -23,15 +24,20 @@ Page {
         anchors.fill: parent
         header: PageHeader { title: page.title }
         model: page.options
-        delegate: BackgroundItem {
+        delegate: Column {
+            width: page.width
+            SectionHeader { visible: !!page.sections[index]; height: visible ? implicitHeight : 0; text: page.sections[index] || "" }
+            BackgroundItem {
+                id: option
             Label {
                 x: Theme.horizontalPageMargin
                 anchors.verticalCenter: parent.verticalCenter
                 text: page.labels && page.labels[index] ? page.labels[index]
                       : modelData === "" ? qsTr("Default") : U.prettySort(modelData)
-                color: modelData === page.current || highlighted ? Theme.highlightColor : Theme.primaryColor
+                color: modelData === page.current || option.highlighted ? Theme.highlightColor : Theme.primaryColor
             }
             onClicked: page.choose(modelData)
+            }
         }
         VerticalScrollDecorator {}
     }

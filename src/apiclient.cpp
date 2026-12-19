@@ -307,6 +307,17 @@ void ApiClient::pf(const QString &action, const QVariantMap &args, const QJSValu
             out.insert(QStringLiteral("post"), ctx.be->normPost(r.value(QLatin1String("post_view")).toObject()));
         if (r.value(QLatin1String("comment_view")).isObject())
             out.insert(QStringLiteral("comment"), ctx.be->normComment(r.value(QLatin1String("comment_view")).toObject()));
+        const QJsonValue likes = r.contains(QLatin1String("post_likes")) ? r.value(QLatin1String("post_likes")) : r.value(QLatin1String("comment_likes"));
+        if (likes.isArray()) {
+            QVariantList votes;
+            for (const QJsonValue &v : likes.toArray()) {
+                QVariantMap vote;
+                vote.insert(QStringLiteral("score"), v.toObject().value(QLatin1String("score")).toInt());
+                vote.insert(QStringLiteral("person"), ctx.be->normPerson(v.toObject().value(QLatin1String("creator")).toObject()));
+                votes.append(vote);
+            }
+            out.insert(QStringLiteral("votes"), votes);
+        }
         reply(cb, QString(), out);
     });
 }

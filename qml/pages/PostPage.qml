@@ -25,6 +25,39 @@ Page {
     property int loadingMoreFor: 0
     property int loadGen: 0
     property var crossPosts: []
+    // Comments newer than the previous visit are marked; 0 = never opened before. Kept while
+    // the page is open, so a refresh doesn't take the marks away.
+    property real previousVisit: -1
+    function noteVisit(list) {
+        if (previousVisit < 0) previousVisit = app.lastVisit(postId)
+        var newest = Date.now()                 // a phone clock that runs behind mustn't make read ones new
+        for (var i = 0; i < list.length; i++) newest = Math.max(newest, list[i].publishedMs || 0)
+        app.visitedThread(postId, newest)
+    }
+    function isNew(c) { return previousVisit > 0 && c.publishedMs > previousVisit && !api.isMine(c.creatorId) }
+    // The comments of the cross-posts follow under this post's own, per community, like on
+    // PieFed's website. They load when the end comes near. source: 0 = this post, n = more[n - 1].
+    property var more: []
+    property int source: 0
+    function setMore(list) {
+        var blocked = {}, mine = (api.site && api.site.blocks && api.site.blocks.communities) || []
+        for (var b = 0; b < mine.length; b++) blocked[mine[b].id] = true
+        more = list.filter(function(x) { return x.id !== postId && x.comments > 0 && !blocked[x.community.id] })
+                   .sort(function(a, b) { return b.comments - a.comments })
+        if (exhausted && source === 0) nextSource()         // our own comments were in first
+    }
+    function nextSource() {
+        if (focusComment || source >= more.length) { exhausted = true; return }
+        source++
+        nextPage = ""; exhausted = false
+        fillTimer.restart()
+    }
+    // A short list is at its end already, so no scrolling will ask for the rest.
+    Timer {
+        id: fillTimer
+        interval: 50
+        onTriggered: if (list.contentHeight - list.contentY - list.height < list.height * 1.5) page.loadMore()
+    }
     readonly property bool canMod: !!post && api.loggedIn && api.canModerate(post.community.id)
     readonly property bool mine: !!post && api.isMine(post.creatorId)
 
@@ -35,6 +68,7 @@ Page {
             crossPosts = p.crossPosts || []
             post = p
             postRev++
+            if (more.length === 0) setMore(crossPosts)
             if (app.settings.markReadOnOpen && api.loggedIn && !p.read)
                 api.markPostRead(p.id, true, function() {})
             page.postEdited(p)
@@ -43,7 +77,7 @@ Page {
 
     function reloadComments() {
         model.clear(); items = []; collapsed = {}; missing = {}
-        nextPage = ""; exhausted = false
+        nextPage = ""; exhausted = false; source = 0
         loading = false; loadGen++         // drop replies for the previous sort/thread
         loadMore()
     }
@@ -52,10 +86,13 @@ Page {
         if (loading || exhausted) return
         loading = true
         var gen = loadGen
-        api.getComments(postId, sort, nextPage, focusComment ? focusComment.id : 0, function(err, res) {
+        var from = source
+        api.getComments(from > 0 ? more[from - 1].id : postId, sort, nextPage, focusComment ? focusComment.id : 0, function(err, res) {
             if (gen !== loadGen) return
             loading = false
-            if (err) { app.fail(err); exhausted = true; return }
+            if (err) { app.fail(err); nextSource(); return }
+            var before = items.length
+            if (from === 0 && !focusComment) noteVisit(res.items)
             var known = {}
             for (var k = 0; k < items.length; k++) known[items[k].id] = true
             var list = res.items
@@ -69,10 +106,12 @@ Page {
                 if (known[list[i].id]) continue
                 if (fold && list[i].depth === 0 && list[i].childCount > 0) collapsed[list[i].id] = true
                 items.push(list[i])
-                model.append({ i: items.length - 1, rev: 0 })
+                model.append({ i: items.length - 1, rev: 0, src: from })
             }
             nextPage = res.nextPage
-            exhausted = res.items.length === 0 || !res.nextPage
+            // done: no next page, or one with nothing new in it
+            if (!res.nextPage || items.length === before) nextSource()
+            else fillTimer.restart()
             recomputeMissing()
         })
     }
@@ -97,7 +136,7 @@ Page {
 
     function loadReplies(c) {
         loadingMoreFor = c.id
-        api.getComments(postId, sort, "", c.id, function(err, res) {
+        api.getComments(c.postId || postId, sort, "", c.id, function(err, res) {
             loadingMoreFor = 0
             if (err) { app.fail(err); return }
             // Drop c's current subtree from the model, then insert the fresh one.
@@ -106,12 +145,12 @@ Page {
             if (row < 0) return
             while (row + 1 < model.count && items[model.get(row + 1).i].path.indexOf(c.path + ".") === 0)
                 model.remove(row + 1)
-            var at = row + 1
+            var at = row + 1, from = model.get(row).src
             for (var i = 0; i < res.items.length; i++) {
                 var n = res.items[i]
                 if (n.id === c.id || n.path.indexOf(c.path + ".") !== 0) continue
                 items.push(n)
-                model.insert(at++, { i: items.length - 1, rev: 0 })
+                model.insert(at++, { i: items.length - 1, rev: 0, src: from })
             }
             recomputeMissing()
         })
@@ -152,23 +191,25 @@ Page {
     }
 
     function reply(parent) {
-        var d = pageStack.push(Qt.resolvedUrl("ComposeCommentPage.qml"), { postId: page.postId, parentComment: parent || null })
+        var d = pageStack.push(Qt.resolvedUrl("ComposeCommentPage.qml"),
+                               { postId: parent && parent.postId ? parent.postId : page.postId, parentComment: parent || null })
         d.done.connect(function(c) {
-            var at = 0
+            var at = 0, from = 0
             if (parent) {
                 var prow = rowOf(parent.id)
                 at = prow + 1
+                if (prow >= 0) from = model.get(prow).src
                 while (at < model.count && items[model.get(at).i].path.indexOf(parent.path + ".") === 0) at++
                 if (collapsed[parent.id]) toggle(parent)
             }
             items.push(c)
-            model.insert(at, { i: items.length - 1, rev: 0 })
-            if (post) { post.comments++; postRev++ }
+            model.insert(at, { i: items.length - 1, rev: 0, src: from })
+            if (post && from === 0) { post.comments++; postRev++ }
         })
     }
 
     function editComment(c) {
-        var d = pageStack.push(Qt.resolvedUrl("ComposeCommentPage.qml"), { postId: page.postId, editing: c })
+        var d = pageStack.push(Qt.resolvedUrl("ComposeCommentPage.qml"), { postId: c.postId || page.postId, editing: c })
         d.done.connect(function(fresh) {
             c.body = fresh.body; c.updatedMs = fresh.updatedMs || Date.now(); bump(rowOf(c.id))
         })
@@ -220,11 +261,12 @@ Page {
         if (page.mine && !post.deleted) add("edit", qsTr("Edit"))
         if (page.mine && !post.removed) add("delete", post.deleted ? qsTr("Restore") : qsTr("Delete"))
         if (api.loggedIn && !page.mine) add("report", qsTr("Report"))
-        if (page.canMod) add("moderate", qsTr("Moderate…"))
         if (app.canNotify("post")) add("notify", app.notifyLabel("post", post))
         if (app.canBlockUser(post)) add("blockUser", qsTr("Block user %1").arg(post.creator.name))
         if (app.canBlockCommunity(post)) add("blockCommunity", qsTr("Block community %1").arg(post.community.name))
-        var p = pageStack.push(Qt.resolvedUrl("SelectionPage.qml"), { title: qsTr("More"), options: keys, labels: labels, current: "" })
+        var sections = {}
+        app.postTools(post, keys, labels, sections)
+        var p = pageStack.push(Qt.resolvedUrl("SelectionPage.qml"), { title: qsTr("More"), options: keys, labels: labels, sections: sections, current: "" })
         p.selected.connect(page.postMore)
         return p
     }
@@ -247,8 +289,7 @@ Page {
             page.askReason(qsTr("Report post"), qsTr("Reason"), true, function(reason) {
                 api.reportPost(post.id, reason, function(err) { if (err) app.fail(err); else app.notify(qsTr("Reported")) })
             })
-        else if (k === "moderate") modMenu.open = true
-        else if (k === "notify" || k === "blockUser" || k === "blockCommunity") app.postAction(post, k)
+        else app.postAction(post, k, function() { postRev++; page.postEdited(post) }, function() { app.closePage(page) })
     }
 
     // Jump between top-level comments (Sync's comment navigation button).
@@ -597,8 +638,23 @@ Page {
             SectionHeader { text: p ? qsTr("Comments · %1").arg(U.prettySort(page.sort)) : "" }
         }
 
+        // whose comments these are, above each cross-post's; a tap opens that post
+        section.property: "src"
+        section.delegate: BackgroundItem {
+            readonly property var from: page.more[parseInt(section) - 1] || null
+            visible: !!from
+            width: list.width
+            height: from ? Theme.itemSizeSmall : 0
+            onClicked: app.openPost(from)
+            SectionHeader {
+                anchors.verticalCenter: parent.verticalCenter
+                text: from ? from.community.qualifiedName + " · " + from.comments : ""
+            }
+        }
+
         delegate: Loader {
             id: rowLoader
+            readonly property var srcPost: model.src > 0 ? page.more[model.src - 1] : page.post
             width: list.width
             property var c: (model.rev, page.items[model.i]) || U.EMPTY_COMMENT
             active: c.id !== 0 && !(page.stateRev, page.hidden(c))
@@ -608,9 +664,10 @@ Page {
                 id: ci
                 width: list.width
                 comment: c
-                opId: page.post ? page.post.creatorId : 0
-                hideImages: !!page.post && !!page.post.nsfw && app.settings.blurNsfw
-                threadLocked: !!page.post && page.post.locked
+                opId: srcPost ? srcPost.creatorId : 0
+                hideImages: !!srcPost && !!srcPost.nsfw && app.settings.blurNsfw
+                threadLocked: !!srcPost && !!srcPost.locked
+                fresh: (page.previousVisit, page.isNew(c))
                 focused: !!page.focusComment && page.focusComment.id === c.id
                 collapsed: (page.stateRev, !!page.collapsed[c.id])
                 missingReplies: (page.stateRev, page.missing[c.id] || 0)
@@ -627,9 +684,10 @@ Page {
             }
         }
 
-        onAtYEndChanged: if (atYEnd && count > 0) page.loadMore()
+        // source > 0: a post without comments of its own can still have its cross-posts' ones
+        onAtYEndChanged: if (atYEnd && (count > 0 || page.source > 0)) page.loadMore()
         // Fetch the next page while 1.5 screens are still left to read.
-        onContentYChanged: if (count > 0 && contentHeight - contentY - height < height * 1.5) page.loadMore()
+        onContentYChanged: if ((count > 0 || page.source > 0) && contentHeight - contentY - height < height * 1.5) page.loadMore()
 
         footer: Item {
             width: list.width
@@ -637,7 +695,7 @@ Page {
             BusyIndicator { anchors.centerIn: parent; running: page.loading; size: BusyIndicatorSize.Medium }
             Label {
                 anchors.centerIn: parent
-                visible: !page.loading && list.count === 0
+                visible: !page.loading && page.exhausted && list.count === 0
                 text: qsTr("No comments yet")
                 color: Theme.secondaryColor
             }
@@ -645,9 +703,10 @@ Page {
         VerticalScrollDecorator {}
     }
 
-    // comment navigation button
+    // Jumps to the next thread of comments. Gone at the end, where there is nothing to
+    // jump to and it would sit on the last comment.
     Rectangle {
-        visible: app.settings.commentNavButton && model.count > 3
+        visible: app.settings.commentNavButton && model.count > 3 && !list.atYEnd
         width: Theme.itemSizeMedium
         height: width
         radius: width / 2
@@ -660,83 +719,6 @@ Page {
             anchors.fill: parent
             onClicked: page.jumpTopLevel(1)
             onPressAndHold: page.jumpTopLevel(-1)
-        }
-    }
-
-    // Moderator actions for the post.
-    Rectangle {
-        id: modMenu
-        property bool open: false
-        anchors.fill: parent
-        color: Theme.rgba("black", 0.6)
-        visible: open
-        z: 10
-        MouseArea { anchors.fill: parent; onClicked: modMenu.open = false }
-        Column {
-            anchors.centerIn: parent
-            width: parent.width - 2 * Theme.horizontalPageMargin
-            Button {
-                width: parent.width
-                text: page.post && page.post.locked ? qsTr("Unlock") : qsTr("Lock")
-                onClicked: {
-                    modMenu.open = false
-                    var l = !page.post.locked
-                    page.postFlag(function(cb) { api.lockPost(page.post.id, l, "", cb) }, "locked", l, l ? qsTr("Locked") : qsTr("Unlocked"))
-                }
-            }
-            Item { width: 1; height: Theme.paddingMedium }
-            Button {
-                width: parent.width
-                text: page.post && page.post.featured ? qsTr("Unpin") : qsTr("Pin in community")
-                onClicked: {
-                    modMenu.open = false
-                    var f = !page.post.featured
-                    page.postFlag(function(cb) { api.featurePost(page.post.id, f, cb) }, "featured", f)
-                }
-            }
-            Item { width: 1; height: Theme.paddingMedium }
-            Button {
-                width: parent.width
-                visible: !page.mine
-                text: qsTr("Ban author from community")
-                onClicked: { modMenu.open = false; app.banUser(page.post.creator, page.post.community, "community", true) }
-            }
-            Item { width: 1; height: Theme.paddingMedium; visible: !page.mine }
-            Button {
-                width: parent.width
-                visible: api.isAdmin && !page.mine
-                text: qsTr("Ban author from instance")
-                onClicked: { modMenu.open = false; app.banUser(page.post.creator, null, "site", true) }
-            }
-            Item { width: 1; height: Theme.paddingMedium; visible: api.isAdmin && !page.mine }
-            Button {
-                width: parent.width
-                visible: api.isAdmin && !!api.modCaps.purge
-                text: qsTr("Purge post")
-                onClicked: {
-                    modMenu.open = false
-                    app.purge("post", page.post.id, qsTr("post"), function() { app.closePage(page) })
-                }
-            }
-            Item { width: 1; height: Theme.paddingMedium; visible: api.isAdmin && !!api.modCaps.purge }
-            Button {
-                width: parent.width
-                text: qsTr("Post reports")
-                onClicked: { modMenu.open = false; pageStack.push(Qt.resolvedUrl("ReportsPage.qml"),
-                             { communityId: page.post.community.id, communityName: page.post.community.qualifiedName }) }
-            }
-            Item { width: 1; height: Theme.paddingMedium }
-            Button {
-                width: parent.width
-                text: page.post && page.post.removed ? qsTr("Restore post") : qsTr("Remove post")
-                onClicked: {
-                    modMenu.open = false
-                    var r = !page.post.removed
-                    page.askReason(r ? qsTr("Remove post") : qsTr("Restore post"), qsTr("Reason (mod log)"), false, function(reason) {
-                        page.postFlag(function(cb) { api.removePost(page.post.id, r, reason, cb) }, "removed", r)
-                    })
-                }
-            }
         }
     }
 }

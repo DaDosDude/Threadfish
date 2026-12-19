@@ -26,12 +26,13 @@ Sailfish OS 5.1 or later, on a 64-bit phone (aarch64).
 - Galleries you swipe through in the feed, GIFs, and videos that play in the app
 - Image viewer with zoom; save or share a picture
 - Comments with coloured depth lines, collapse, and a button to jump to the next thread
+- The comments of cross-posts together under one post, and new comments highlighted when you come back to a thread
 - Keyword and community filters, hide read posts, NSFW hidden until you tap
 - The last feed opens at once, also offline
 
 **Taking part**
 - Post with pictures, comment, vote, save, crosspost, report; edit and delete your own
-- Markdown with a toolbar and preview, code blocks with a copy button, spoilers, tables
+- Markdown editor with preview, pictures in the text, lists, tables, spoilers and code blocks with a copy button
 - Inbox with replies, mentions and messages
 - Browse, search, subscribe to and block communities and people
 
@@ -47,7 +48,8 @@ Sailfish OS 5.1 or later, on a 64-bit phone (aarch64).
 - On an older server, what it doesn't have is simply not there
 
 **Moderators and admins**
-- Report queue, mod log, remove, lock and pin, bans with a duration
+- Tools on every post and comment: remove, lock, pin, ban; on PieFed also mark as NSFW and see who voted
+- Report queue and mod log
 - Registration applications; purge (Lemmy)
 
 **Accounts**

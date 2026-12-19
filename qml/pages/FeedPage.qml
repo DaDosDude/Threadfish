@@ -2,6 +2,7 @@ import QtQuick 2.0
 import Sailfish.Silica 1.0
 import "../components"
 import "../components/Utils.js" as U
+import "../components/LocalFeed.js" as LocalFeed
 
 // Front page, or one community. The main feed has MenuPage attached to its
 // right (swipe left): account, destinations, feeds, communities.
@@ -55,7 +56,7 @@ Page {
         loading = false
         loadGen++                // drop replies for the previous feed
         readUpTo = -1
-        skipRun = 0
+        skipRun = 0; fillRun = 0; sparse = false
         loadMore()
         if (isCommunity)
             api.getCommunity(communityId > 0 ? "" + communityId : communityName, function(err, c) {
@@ -74,7 +75,7 @@ Page {
         if (app.postHidden(p)) return false
         // PieFed files Mastodon-style posts under a local "microblogs" community.
         // Its website leaves them out of Local; the API doesn't, so filter here.
-        if (!isCommunity && listingType === "Local" && api.software === "piefed" && app.settings.hideMicroblogs
+        if (skipsMicroblogs
                 && p.community && p.community.local && p.community.name === "microblogs") return false
         if (U.filtered(p, app.settings.filterKeywords, isCommunity ? "" : app.settings.filterCommunities)) return false
         return true
@@ -98,6 +99,32 @@ Page {
     property bool showingCache: false
     property int loadGen: 0
     property int skipRun: 0
+    readonly property bool skipsMicroblogs: !isCommunity && listingType === "Local" && api.software === "piefed" && app.settings.hideMicroblogs
+    property bool sparse: false         // a page held few posts that aren't microblogs: get several at once
+    property var localMix: null         // a small server's local communities, combined (LocalFeed.js)
+    function fetchPosts(opts, cb) {
+        if (!skipsMicroblogs) { api.getPosts(opts, cb); return }
+        opts.limit = 50                 // most of them may be skipped
+        if (opts.page !== "") {
+            if (localMix) LocalFeed.next(localMix, api, cb)
+            else if (sparse) LocalFeed.ahead(api, opts, 4, cb)
+            else api.getPosts(opts, cb)
+            return
+        }
+        var gen = loadGen
+        LocalFeed.communities(api, function(list) {
+            if (gen !== loadGen) return
+            localMix = list ? LocalFeed.start(list, opts.sort) : null
+            if (localMix) LocalFeed.next(localMix, api, cb); else api.getPosts(opts, cb)
+        })
+    }
+    // Few posts left after filtering: no scrolling will ask for the next page.
+    Timer {
+        id: fillTimer
+        interval: 50
+        onTriggered: if (!page.slides && page.fillRun < 10 && list.contentHeight - list.contentY - list.height < list.height * 0.5) { page.fillRun++; page.loadMore() }
+    }
+    property int fillRun: 0
     function loadMore() {
         if (loading || exhausted || !api.ready) return
         loading = true
@@ -110,7 +137,7 @@ Page {
         if (communityId > 0) opts.communityId = communityId
         else if (communityName) opts.communityName = communityName
         var gen = loadGen
-        api.getPosts(opts, function(err, res) {
+        fetchPosts(opts, function(err, res) {
             if (gen !== loadGen) return           // feed or sort changed meanwhile
             loading = false
             if (err) {
@@ -137,6 +164,7 @@ Page {
                 }
             }
             var added = addItems(res.items)
+            sparse = skipsMicroblogs && !localMix && added < 10 * (res.pages || 1)
             var asked = nextPage
             nextPage = res.nextPage
             // a cursor that doesn't move would fetch the same page forever
@@ -144,6 +172,7 @@ Page {
             // filters swallowed a page: try the next one, a few times in a row at most
             skipRun = added === 0 ? skipRun + 1 : 0
             if (added === 0 && !exhausted && skipRun < 5) loadMore()
+            else if (added > 0 && added < 10 && !exhausted) fillTimer.restart()
         })
     }
 
@@ -396,6 +425,7 @@ Page {
             text: api.ready ? qsTr("Nothing here") : qsTr("No instance")
             hintText: !api.ready ? qsTr("Pull down to add an account")
                     : (!page.isCommunity && page.listingType === "Subscribed") ? qsTr("Subscribe to communities, or swipe left to switch feed")
+                    : page.skipsMicroblogs ? qsTr("Only microblogs here, and those are hidden in Local (Settings). Or try another sort")
                     : qsTr("Try another sort")
         }
         BusyIndicator { anchors.centerIn: parent; running: page.loading && list.count === 0; size: BusyIndicatorSize.Large }

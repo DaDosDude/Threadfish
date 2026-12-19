@@ -12,9 +12,16 @@ Page {
     property var subs: []
     property int gen: 0
 
+    property alias filterField: field
+
+    // Rows change in place: only what differs is touched while you type.
     function show(list) {
-        model.clear()
-        for (var i = 0; i < list.length; i++) model.append({ c: JSON.stringify(list[i]) })
+        for (var i = 0; i < list.length; i++) {
+            var c = JSON.stringify(list[i])
+            if (i >= model.count) model.append({ c: c })
+            else if (model.get(i).c !== c) model.setProperty(i, "c", c)
+        }
+        if (model.count > list.length) model.remove(list.length, model.count - list.length)
     }
     function filtered(q) { return U.filterCommunities(subs, q) }
 
@@ -59,21 +66,29 @@ Page {
     Component.onCompleted: loadSubs()
     ListModel { id: model }
 
+    // Above the list, not in its header: Qt 5.6 rebuilds a header when the model
+    // changes, and the keyboard closed after every letter.
+    Column {
+        id: top
+        width: parent.width
+        z: 1
+        PageHeader { title: qsTr("Choose community") }
+        SearchField {
+            id: field
+            width: parent.width
+            placeholderText: qsTr("Search communities")
+            EnterKey.iconSource: "image://theme/icon-m-search"
+            EnterKey.onClicked: page.load(text)
+            onTextChanged: { page.gen++; page.loading = false; page.show(page.filtered(text)) }
+        }
+    }
+
     SilicaListView {
         id: list
-        anchors.fill: parent
+        anchors { top: top.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
+        clip: true
         model: model
-        header: Column {
-            width: list.width
-            PageHeader { title: qsTr("Choose community") }
-            SearchField {
-                width: parent.width
-                placeholderText: qsTr("Search communities")
-                EnterKey.iconSource: "image://theme/icon-m-search"
-                EnterKey.onClicked: page.load(text)
-                onTextChanged: { page.gen++; page.loading = false; page.show(page.filtered(text)) }
-            }
-        }
+        currentIndex: -1        // a current row would take the focus from the field
         delegate: BackgroundItem {
             readonly property var c: JSON.parse(model.c)
             height: Theme.itemSizeMedium

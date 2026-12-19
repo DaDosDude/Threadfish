@@ -1,6 +1,5 @@
 import QtQuick 2.0
 import Sailfish.Silica 1.0
-import Sailfish.Pickers 1.0
 import "../components"
 import "../components/Utils.js" as U
 
@@ -11,15 +10,16 @@ Page {
     property var parentComment: null
     property var editing: null
     property bool sending: false
-    property bool uploading: false
+    readonly property bool uploading: field.uploading
     signal done(var comment)
     property alias text: field.text
     property string initialText: ""
-    Component.onCompleted: initialText = field.text
+    Component.onCompleted: { initialText = field.text; field.focusText() }
 
     readonly property bool canSend: field.text.trim().length > 0 && !sending && !uploading
 
     function send() {
+        Qt.inputMethod.commit()
         sending = true
         var cb = function(err, c) {
             sending = false
@@ -31,25 +31,6 @@ Page {
         else api.createComment(postId, parentComment ? parentComment.id : 0, field.text, cb)
     }
 
-    function insertImage(path) {
-        uploading = true
-        api.uploadImage(path, function(err, url) {
-            uploading = false
-            if (err) { app.fail(err); return }
-            var pos = field.cursorPosition
-            var snippet = "![](" + url + ")"
-            field.text = field.text.substr(0, pos) + snippet + field.text.substr(pos)
-            field.cursorPosition = pos + snippet.length
-        })
-    }
-
-    Component {
-        id: imagePicker
-        ImagePickerPage {
-            onSelectedContentPropertiesChanged: page.insertImage(selectedContentProperties.filePath)
-        }
-    }
-
     SilicaFlickable {
         anchors.fill: parent
         contentHeight: col.height + Theme.paddingLarge
@@ -59,11 +40,11 @@ Page {
             MenuItem {
                 text: page.uploading ? qsTr("Uploading…") : qsTr("Insert image")
                 enabled: !page.uploading
-                onClicked: pageStack.push(imagePicker)
+                onClicked: field.pickImage()
             }
             MenuItem {
-                text: preview.shown ? qsTr("Edit") : qsTr("Preview")
-                onClicked: preview.shown = !preview.shown
+                text: field.preview ? qsTr("Edit") : qsTr("Preview")
+                onClicked: field.preview = !field.preview
             }
             MenuItem {
                 text: page.sending ? qsTr("Sending…") : (page.editing ? qsTr("Save") : qsTr("Send"))
@@ -91,27 +72,11 @@ Page {
                 font.pixelSize: Theme.fontSizeExtraSmall
                 color: Theme.secondaryColor
             }
-            MarkdownToolbar {
-                target: field
-                visible: !preview.shown
-                onImageRequested: pageStack.push(imagePicker)
-            }
-            TextArea {
+            MarkdownEditor {
                 id: field
-                visible: !preview.shown
-                width: parent.width
                 placeholderText: qsTr("Markdown supported")
                 label: page.editing ? qsTr("Edit") : qsTr("Comment")
                 text: page.editing ? page.editing.body : ""
-                focus: true
-            }
-            MarkdownView {
-                id: preview
-                property bool shown: false
-                visible: shown
-                x: Theme.horizontalPageMargin
-                width: parent.width - 2 * x
-                text: shown ? field.text : ""
             }
             Button {
                 anchors.horizontalCenter: parent.horizontalCenter

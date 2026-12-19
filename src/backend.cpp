@@ -144,6 +144,8 @@ QString Backend::nextPage(const QJsonObject &resp, const QString &page, int coun
         return np.toString();
     if (np.isDouble())
         return QString::number(np.toInt());
+    if (np.isNull())            // "next_page": null is the last page; asking for more is an error on PieFed
+        return QString();
     return QString::number(pageNumber(page) + 1);
 }
 

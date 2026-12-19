@@ -47,6 +47,34 @@ QString Markdown::linkifyFediverse(const QString &markdown)
     return out.join(QLatin1Char('\n'));
 }
 
+// A backslash at the end of a line is a line break. People leave a space after it, or an
+// empty line, and then it stayed in the text. Code is left alone: there it means something.
+static QString lineBreaks(const QString &markdown)
+{
+    if (!markdown.contains(QLatin1Char('\\')))
+        return markdown;
+    QStringList lines = markdown.split(QLatin1Char('\n'));
+    bool code = false;
+    for (int i = 0; i < lines.size(); ++i) {
+        const QString start = lines.at(i).trimmed();
+        if (start.startsWith(QLatin1String("```")) || start.startsWith(QLatin1String("~~~"))) {
+            code = !code;
+            continue;
+        }
+        if (code || lines.at(i).startsWith(QLatin1String("    ")) || lines.at(i).startsWith(QLatin1Char('\t')))
+            continue;
+        QString line = lines.at(i);
+        while (!line.isEmpty() && line.at(line.size() - 1).isSpace())
+            line.chop(1);
+        if (!line.endsWith(QLatin1Char('\\')) || line.endsWith(QLatin1String("\\\\")))
+            continue;
+        if (i + 1 >= lines.size() || lines.at(i + 1).trimmed().isEmpty())
+            line.chop(1);           // nothing follows in this paragraph
+        lines[i] = line;
+    }
+    return lines.join(QLatin1Char('\n'));
+}
+
 QString Markdown::render(const QString &markdown, const QString &linkColor)
 {
     const QString body = renderBody(markdown);
@@ -102,7 +130,7 @@ QString Markdown::renderBody(const QString &markdown, bool keepImages)
 {
     if (markdown.trimmed().isEmpty())
         return QString();
-    const QByteArray src = linkifyFediverse(markdown).toUtf8();
+    const QByteArray src = linkifyFediverse(lineBreaks(markdown)).toUtf8();
     QByteArray html;
     md_html(src.constData(), MD_SIZE(src.size()), collect, &html,
             MD_DIALECT_GITHUB | MD_FLAG_NOHTML, 0);

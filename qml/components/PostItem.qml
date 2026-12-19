@@ -376,8 +376,10 @@ PaddedListItem {
         if (app.canNotify("post")) add("notify", app.notifyLabel("post", post))
         if (app.canBlockUser(post)) add("blockUser", qsTr("Block user %1").arg(post.creator.name))
         if (app.canBlockCommunity(post)) add("blockCommunity", qsTr("Block community %1").arg(post.community.name))
+        var sections = {}
+        app.postTools(post, keys, labels, sections)
         var p = pageStack.push(Qt.resolvedUrl("../pages/SelectionPage.qml"),
-                               { title: post.title, options: keys, labels: labels, current: "" })
+                               { title: post.title, options: keys, labels: labels, sections: sections, current: "" })
         var self = pi, theUrl = post.url, community = post.community
         p.selected.connect(function(k) {
             if (k === "browser") app.openExternal(theUrl)

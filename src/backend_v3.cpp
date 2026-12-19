@@ -50,6 +50,8 @@ static ApiCall postList(const Backend *be, const QVariantMap &opts)
     if (!be->postSorts().contains(sort))
         sort = be->defaultPostSort();
     c.query.addQueryItem(QStringLiteral("sort"), sort);
+    if (opts.value(QStringLiteral("ignoreSticky")).toBool())        // PieFed: pinned posts in their own place
+        c.query.addQueryItem(QStringLiteral("ignore_sticky"), QStringLiteral("true"));
     addPage(c, opts.value(QStringLiteral("page")).toString(), opts.value(QStringLiteral("limit"), 20).toInt());
     return c;
 }
@@ -477,7 +479,8 @@ ApiCall PiefedBackend::editComment(int commentId, const QString &text) const
 // which PieFed recommends for clients that render page by page.
 ApiCall PiefedBackend::listComments(int postId, const QString &sort, const QString &page, int parentId) const
 {
-    ApiCall c = Backend::listComments(postId, sort, page, parentId);
+    // "TopAll" is the same as "Top", but picks the first page by date on the server
+    ApiCall c = Backend::listComments(postId, sort == QLatin1String("TopAll") ? QStringLiteral("Top") : sort, page, parentId);
     // depth_first keeps reply chains together across pages. PieFed 1.8.11
     // fails with an SQL error when max_depth comes with it ("depth <=
     // {max_depth}" left unformatted), and without it the whole tree comes back.

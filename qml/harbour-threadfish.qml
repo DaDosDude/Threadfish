@@ -115,6 +115,22 @@ ApplicationWindow {
         localRev++
         notify(found ? qsTr("Removed from favourites") : qsTr("Added to favourites"))
     }
+    // ---- when a thread was last opened (per account), to mark what is new in it
+    readonly property int maxVisits: 300
+    function visits() {
+        try { return JSON.parse(api.accountValue("threadVisits", "{}") || "{}") } catch (e) { return {} }
+    }
+    function lastVisit(postId) { return visits()[postId] || 0 }
+    function visitedThread(postId, when) {
+        var v = visits()
+        v[postId] = when
+        var ids = Object.keys(v)
+        if (ids.length > maxVisits) {           // forget the ones opened longest ago
+            ids.sort(function(a, b) { return v[b] - v[a] })
+            for (var i = maxVisits; i < ids.length; i++) delete v[ids[i]]
+        }
+        api.setAccountValue("threadVisits", JSON.stringify(v))
+    }
     function recent() { localRev; return api.accountValue("recent", []) || [] }
     function visited(c) {
         if (!c || !c.id) return
@@ -159,7 +175,10 @@ ApplicationWindow {
     // ---- blocking from a post's menu. Open feeds drop the posts on blocked().
     signal blocked(string kind, int id)         // kind: user | community
     function canBlockUser(p) { return api.loggedIn && !!p && !!p.creator && !api.isMine(p.creator.id) }
-    function canBlockCommunity(p) { return api.loggedIn && !!p && !!p.community && !api.canModerate(p.community.id) }
+    // not the ones you moderate yourself (api.canModerate is true everywhere for an admin)
+    function canBlockCommunity(p) {
+        return api.loggedIn && !!p && !!p.community && p.community.id > 0 && ((api.site && api.site.moderates) || []).indexOf(p.community.id) < 0
+    }
     function block(kind, who) {
         var name = who.qualifiedName || who.name, id = who.id
         var done = function(err) {
@@ -169,6 +188,38 @@ ApplicationWindow {
         }
         if (kind === "user") api.blockPerson(id, true, done)
         else api.blockCommunity(id, true, done)
+    }
+    // ---- moderator and admin tools for a post: the same in the feed and on its page.
+    // Adds them to a SelectionPage's lists, each group under its own title.
+    function postTools(post, keys, labels, sections) {
+        var mine = api.isMine(post.creatorId || post.creator.id), who = post.creator.name
+        function add(k, l) { keys.push(k); labels.push(l) }
+        if (api.loggedIn && api.canModerate(post.community.id)) {
+            sections[keys.length] = qsTr("Moderator")
+            add("modRemove", post.removed ? qsTr("Restore post") : qsTr("Remove post"))
+            add("modLock", post.locked ? qsTr("Unlock comments") : qsTr("Lock comments"))
+            add("modPin", post.featured ? qsTr("Unpin") : qsTr("Pin in community"))
+            if (api.pfAvailable("post_nsfw")) add("modNsfw", post.nsfw ? qsTr("Not NSFW") : qsTr("Mark as NSFW"))
+            if (api.pfAvailable("post_votes")) add("modVotes", qsTr("See who voted"))
+            add("modReports", qsTr("Reports in %1").arg(post.community.name))
+            if (!mine) add("banCommunity", qsTr("Ban %1 from community").arg(who))
+        }
+        if (api.isAdmin) {
+            var at = keys.length
+            if (!mine) add("banSite", post.creator.banned ? qsTr("Unban %1 from instance").arg(who) : qsTr("Ban %1 from instance").arg(who))
+            if (api.modCaps.purge) add("purgePost", qsTr("Purge post"))
+            if (api.modCaps.purge && !mine) add("purgeUser", qsTr("Purge user %1").arg(who))
+            if (keys.length > at) sections[at] = qsTr("Admin")
+        }
+    }
+    // Changes a flag once the server agreed.
+    function setPostFlag(post, key, value, text, changed, call) {
+        call(function(err) {
+            if (err) { fail(err); return }
+            post[key] = value
+            notify(text)
+            if (changed) changed()
+        })
     }
     function postAction(post, action, changed, removed) {
         if (action === "upvote" || action === "downvote" || action === "save") buzz(false)
@@ -230,6 +281,44 @@ ApplicationWindow {
             break
         case "notify":
             toggleNotify("post", post, changed)
+            break
+        case "modRemove":
+            var gone = !post.removed
+            askReason(gone ? qsTr("Remove post") : qsTr("Restore post"), qsTr("Reason (mod log)"), false, function(reason) {
+                setPostFlag(post, "removed", gone, gone ? qsTr("Post removed") : qsTr("Post restored"), changed,
+                            function(cb) { api.removePost(post.id, gone, reason, cb) })
+            })
+            break
+        case "modLock":
+            var lock = !post.locked
+            setPostFlag(post, "locked", lock, lock ? qsTr("Locked") : qsTr("Unlocked"), changed, function(cb) { api.lockPost(post.id, lock, "", cb) })
+            break
+        case "modPin":
+            var pin = !post.featured
+            setPostFlag(post, "featured", pin, pin ? qsTr("Pinned") : qsTr("Unpinned"), changed, function(cb) { api.featurePost(post.id, pin, cb) })
+            break
+        case "modNsfw":
+            var nsfw = !post.nsfw
+            setPostFlag(post, "nsfw", nsfw, nsfw ? qsTr("Marked as NSFW") : qsTr("No longer NSFW"), changed,
+                        function(cb) { api.pf("post_nsfw", { post_id: post.id, nsfw_status: nsfw }, cb) })
+            break
+        case "modVotes":
+            pageStack.push(Qt.resolvedUrl("pages/VotesPage.qml"), { postId: post.id })
+            break
+        case "modReports":
+            pageStack.push(Qt.resolvedUrl("pages/ReportsPage.qml"), { communityId: post.community.id, communityName: post.community.qualifiedName })
+            break
+        case "banCommunity":
+            banUser(post.creator, post.community, "community", true)
+            break
+        case "banSite":
+            banUser(post.creator, null, "site", !post.creator.banned)
+            break
+        case "purgePost":
+            purge("post", post.id, qsTr("post"), removed)
+            break
+        case "purgeUser":
+            purge("person", post.creator.id, post.creator.name)
             break
         case "blockUser":
             block("user", post.creator)
@@ -520,6 +609,7 @@ ApplicationWindow {
     function openModTools() { pageStack.push(Qt.resolvedUrl("pages/ModToolsPage.qml")) }
 
     function notify(msg) { errorNotice.text = msg; errorNotice.show() }
+    function errorText(err) { return U.error(err) }
     function fail(err) { notify(U.error(err)) }
 
     // ---- unread polling + system notifications ----

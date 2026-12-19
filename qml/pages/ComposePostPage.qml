@@ -20,9 +20,10 @@ Page {
     property string initialText: ""
     Component.onCompleted: initialText = title.text + "\n" + url.text + "\n" + body.text
 
-    readonly property bool canSend: !!community && title.text.trim().length > 0 && !sending && !uploading
+    readonly property bool canSend: !!community && title.text.trim().length > 0 && !sending && !uploading && !body.uploading
 
     function submit() {
+        Qt.inputMethod.commit()
         sending = true
         var data = { communityId: community.id, title: title.text.trim(), body: body.text,
                      url: url.text.trim(), nsfw: nsfw.checked, altText: alt.text.trim() }
@@ -38,21 +39,19 @@ Page {
         else api.createPost(data, cb)
     }
 
-    property string uploadTarget: "url"
+    // the picture the post is about (its link); pictures in the text: MarkdownEditor
     function upload(path) {
         uploading = true
         api.uploadImage(path, function(err, u) {
             uploading = false
-            if (err) { app.fail(err); return }
-            if (uploadTarget === "url") url.text = u
-            else body.text = body.text + (body.text ? "\n\n" : "") + "![](" + u + ")"
+            if (err) app.fail(err); else url.text = u
         })
     }
 
     Component {
         id: imagePicker
         ImagePickerPage {
-            onSelectedContentPropertiesChanged: page.upload(selectedContentProperties.filePath)
+            onSelectedContentPropertiesChanged: if (selectedContentProperties) page.upload(selectedContentProperties.filePath)
         }
     }
 
@@ -63,14 +62,14 @@ Page {
         PullDownMenu {
             busy: page.sending || page.uploading
             MenuItem {
-                text: qsTr("Upload image as link")
+                text: page.uploading ? qsTr("Uploading…") : qsTr("Upload picture for the post")
                 enabled: !page.uploading
-                onClicked: { page.uploadTarget = "url"; pageStack.push(imagePicker) }
+                onClicked: pageStack.push(imagePicker)
             }
             MenuItem {
-                text: qsTr("Insert image into body")
-                enabled: !page.uploading
-                onClicked: { page.uploadTarget = "body"; pageStack.push(imagePicker) }
+                text: qsTr("Insert picture in the text")
+                enabled: !body.uploading
+                onClicked: body.pickImage()
             }
             MenuItem {
                 text: page.editing ? qsTr("Save") : qsTr("Post")
@@ -125,14 +124,17 @@ Page {
                 placeholderText: label
                 text: page.editing ? (page.editing.altText || "") : page.initialAltText
             }
-            MarkdownToolbar {
-                target: body
-                onImageRequested: { page.uploadTarget = "body"; pageStack.push(imagePicker) }
+            // the picture a post is about: easier to find here than in the pull-down
+            ValueButton {
+                visible: !url.text
+                label: qsTr("Picture for the post")
+                value: page.uploading ? qsTr("Uploading…") : qsTr("Choose…")
+                enabled: !page.uploading
+                onClicked: pageStack.push(imagePicker)
             }
-            TextArea {
+            MarkdownEditor {
                 id: body
-                width: parent.width
-                label: qsTr("Body (markdown)")
+                label: qsTr("Text (optional)")
                 placeholderText: label
                 text: page.editing ? page.editing.body : ""
             }
