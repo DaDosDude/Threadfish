@@ -47,7 +47,7 @@ class ApiClient : public QObject
     Q_PROPERTY(QVariantMap site READ site NOTIFY siteChanged)
     Q_PROPERTY(int myPersonId READ myPersonId NOTIFY siteChanged)
     Q_PROPERTY(int unread READ unread NOTIFY unreadChanged)
-    // over all accounts with a login, as last seen: {total, accounts (with any), checked (all)}
+    // over all accounts with a login, as last seen: {total, accounts (with any), checked (all), each [per account]}
     Q_PROPERTY(QVariantMap unreadAll READ unreadAll NOTIFY unreadAllChanged)
     Q_PROPERTY(QVariantMap unreadDetail READ unreadDetail NOTIFY unreadChanged)
     Q_PROPERTY(QString tokenStorage READ tokenStorage NOTIFY tokenStorageChanged)

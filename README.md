@@ -22,7 +22,8 @@ Sailfish OS 5.1 or later, on a 64-bit phone (aarch64).
 ## What it does
 
 **Reading**
-- Four ways to see a feed: cards, small cards, a compact list, or full-screen slides
+- Five ways to see a feed: cards, cards with full-size pictures, small cards, a compact list, or full-screen slides
+- Vote, save and more right under every card; tap a comment for its buttons, long press to hide it
 - Galleries you swipe through in the feed, GIFs, and videos that play in the app
 - Image viewer with zoom; save or share a picture
 - Comments with coloured depth lines, collapse, and a button to jump to the next thread

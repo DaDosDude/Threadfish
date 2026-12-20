@@ -106,9 +106,13 @@ Item {
         Timer {
             id: dblTimer
             interval: 280
-            onTriggered: slide.gallery.length ? app.openGallery(slide.gallery, tapArea.picture, post.title)
-                       : slide.isVideo ? app.playPost(post)
-                       : slide.isImage ? app.openImage(post.url, post.title) : slide.opened()
+            onTriggered: {
+                if (slide.gallery.length) app.openGallery(slide.gallery, tapArea.picture, post.title)
+                else if (slide.isVideo) app.playPost(post)
+                else if (slide.isImage) app.openImage(post.url, post.title)
+                else { slide.opened(); return }
+                slide.action("viewed")
+            }
         }
     }
 
@@ -148,7 +152,8 @@ Item {
         height: info.height + Theme.itemSizeLarge * 2
         gradient: Gradient {
             GradientStop { position: 0.0; color: "transparent" }
-            GradientStop { position: 1.0; color: Theme.rgba("black", 0.85) }
+            GradientStop { position: 0.35; color: Theme.rgba("black", 0.55) }
+            GradientStop { position: 1.0; color: Theme.rgba("black", 0.9) }
         }
     }
     Column {
@@ -167,7 +172,7 @@ Item {
                 Label {
                     anchors.verticalCenter: parent.verticalCenter
                     text: post.community.qualifiedName
-                    color: Theme.highlightColor
+                    color: "white"
                     font.pixelSize: app.fs(Theme.fontSizeSmall)
                     font.bold: true
                 }
@@ -182,17 +187,22 @@ Item {
             font.pixelSize: app.fs(Theme.fontSizeLarge)
             color: "white"
         }
-        Label {
+        EmojiLabel {
             width: parent.width
-            text: post.creator.name + " · " + U.ago(post.publishedMs)
+            plain: post.creator.name + app.flairOf(post.creator) + " · " + U.ago(post.publishedMs)
                   + (post.url && !slide.isImage ? " · " + U.hostOf(post.url) : "")
             font.pixelSize: app.fs(Theme.fontSizeExtraSmall)
-            color: Theme.secondaryColor
+            color: Theme.rgba("white", 0.7)
             truncationMode: TruncationMode.Fade
         }
     }
 
-    // right action column
+    // right action column, on a dark strip: white icons read on a white picture too
+    Rectangle {
+        anchors { fill: actionCol; topMargin: -Theme.paddingMedium; bottomMargin: -Theme.paddingMedium; leftMargin: -Theme.paddingSmall; rightMargin: -Theme.paddingSmall }
+        radius: width / 2
+        color: Theme.rgba("black", 0.5)
+    }
     Column {
         id: actionCol
         anchors { right: parent.right; rightMargin: Theme.paddingMedium; bottom: parent.bottom; bottomMargin: Theme.itemSizeLarge + Theme.paddingLarge }
@@ -202,19 +212,21 @@ Item {
             visible: slide.isVideo
             anchors.horizontalCenter: parent.horizontalCenter
             icon.source: app.settings.muteVideos ? "image://theme/icon-m-speaker-mute" : "image://theme/icon-m-speaker"
+            icon.color: "white"
             onClicked: app.settings.muteVideos = !app.settings.muteVideos
         }
-        VoteButton { up: true; active: post.myVote === 1; anchors.horizontalCenter: parent.horizontalCenter; onClicked: slide.action("upvote") }
+        VoteButton { idleColor: "white"; up: true; active: post.myVote === 1; anchors.horizontalCenter: parent.horizontalCenter; onClicked: slide.action("upvote") }
         Label {
             anchors.horizontalCenter: parent.horizontalCenter
             text: app.settings.showScores ? U.count(post.score) : "•"
             color: "white"
             font.pixelSize: app.fs(Theme.fontSizeSmall)
         }
-        VoteButton { up: false; active: post.myVote === -1; anchors.horizontalCenter: parent.horizontalCenter; onClicked: slide.action("downvote") }
+        VoteButton { idleColor: "white"; up: false; active: post.myVote === -1; anchors.horizontalCenter: parent.horizontalCenter; onClicked: slide.action("downvote") }
         IconButton {
             anchors.horizontalCenter: parent.horizontalCenter
             icon.source: "image://theme/icon-m-chat"
+            icon.color: "white"
             onClicked: slide.opened()
         }
         Label {
@@ -227,11 +239,13 @@ Item {
             visible: api.loggedIn
             anchors.horizontalCenter: parent.horizontalCenter
             icon.source: post.saved ? "image://theme/icon-m-favorite-selected" : "image://theme/icon-m-favorite"
+            icon.color: "white"
             onClicked: slide.action("save")
         }
         IconButton {
             anchors.horizontalCenter: parent.horizontalCenter
             icon.source: post.url && !slide.isImage ? "image://theme/icon-m-website" : "image://theme/icon-m-share"
+            icon.color: "white"
             onClicked: slide.action(post.url && !slide.isImage ? "open" : "send")
         }
     }

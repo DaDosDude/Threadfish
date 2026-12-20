@@ -254,7 +254,7 @@ Page {
                 onEditRequested: app.openComment(entry.data)
                 onSaveRequested: {
                     var c = entry.data, r = row
-                    api.saveComment(c.id, !c.saved, function(err) { if (err) app.fail(err); else { c.saved = !c.saved; page.bump(r) } })
+                    app.commentAction(c, "save", function() { page.bump(r) })
                 }
                 onDeleteRequested: app.openComment(entry.data)
                 onReportRequested: app.openComment(entry.data)

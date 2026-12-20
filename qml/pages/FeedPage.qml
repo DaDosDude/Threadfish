@@ -233,9 +233,8 @@ Page {
         }
         opts.push("settings"); labels.push(qsTr("Settings"))
         pick(qsTr("More"), opts, "", function(v) {
-            if (v === "view") pick(qsTr("Post view"), ["card", "smallcard", "list", "slides"], app.postView,
-                                   function(m) { app.setPref("postView", m) },
-                                   [qsTr("Card"), qsTr("Small card"), qsTr("List"), qsTr("Slides (swipe up)")])
+            if (v === "view") pick(qsTr("Post view"), app.postViews, app.postView,
+                                   function(m) { app.setPref("postView", m) }, app.postViews.map(app.postViewName))
             else if (v === "refresh") reload()
             else if (v === "hideread") { app.settings.hideRead = !app.settings.hideRead; reload() }
             else if (v === "subscribe") toggleSubscribe()

@@ -30,9 +30,6 @@ PaddedListItem {
     // in a thread the depth lines separate comments; in a list (profile, search,
     // saved) a little more room and a separator line, like the post cards
     contentPadding: flat ? Theme.paddingMedium : Theme.paddingSmall
-    // No press highlight: the row lit up whenever a scroll started on it. The
-    // long-press menu still marks its row.
-    highlighted: menuOpen
 
     readonly property int depth: flat ? 0 : (comment.depth || 0)
     // one level = a narrow step: the coloured lines carry the depth
@@ -114,12 +111,12 @@ PaddedListItem {
                 color: Theme.highlightColor
             }
         }
-        Label {
+        EmojiLabel {
             width: parent.width
             truncationMode: TruncationMode.Fade
             font.pixelSize: app.fs(Theme.fontSizeExtraSmall)
             color: cmt.mine || cmt.fresh ? Theme.highlightColor : Theme.secondaryHighlightColor
-            text: (cmt.fresh ? qsTr("new") + " · " : "") + app.who(comment.creator)
+            plain: (cmt.fresh ? qsTr("new") + " · " : "") + app.whoFlair(comment.creator)
                   + (comment.creatorId === cmt.opId && cmt.opId ? " · OP" : "")
                   + (comment.creatorIsMod ? " · mod" : "") + (comment.creatorIsAdmin ? " · admin" : "")
                   + (comment.creator.bot ? " · bot" : "")
@@ -182,9 +179,23 @@ PaddedListItem {
         }
     }
 
-    onClicked: cmt.toggleCollapse()
+    // Tap: the buttons (vote, reply, save, more). Long press: hides the comment and its
+    // replies; a tap on a hidden one shows it again. In a list (profile, search) a tap
+    // opens the thread and a long press has the buttons.
+    openMenuOnPressAndHold: flat
+    onClicked: {
+        if (cmt.flat || cmt.collapsed) cmt.toggleCollapse()
+        else if (cmt.menuOpen) cmt.closeMenu()
+        else {
+            cmt.openMenu()
+            if (!app.settings.commentHint) {
+                app.settings.commentHint = true
+                app.notify(qsTr("Long press a comment to hide it and its replies"))
+            }
+        }
+    }
+    onPressAndHold: if (!cmt.flat) { app.buzz(true); cmt.toggleCollapse() }
 
-    // Long press: the icons for what is used most, like on posts; the rest behind "more".
     menu: Component { ContextMenu {
         id: commentMenu
         Item {

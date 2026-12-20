@@ -236,7 +236,7 @@ Page {
                     spacing: Theme.paddingMedium
                     readonly property real cell: (width - spacing) / 2
                     Repeater {
-                        model: [["card", qsTr("Card")], ["smallcard", qsTr("Small card")], ["list", qsTr("List")], ["slides", qsTr("Slides")]]
+                        model: app.postViews.map(function(v) { return [v, app.postViewName(v)] })
                         delegate: BackgroundItem {
                             id: vb
                             width: viewGrid.cell
@@ -259,18 +259,18 @@ Page {
                                 readonly property color ink: Theme.rgba(Theme.highlightColor, 0.55)
                                 readonly property color dim: Theme.rgba(Theme.secondaryColor, 0.45)
                                 Column {
-                                    visible: vb.v === "card" || vb.v === "smallcard"
+                                    visible: vb.v === "card" || vb.v === "cardfull" || vb.v === "smallcard"
                                     width: parent.width
                                     spacing: Theme.paddingSmall
                                     Repeater {
-                                        model: vb.v === "card" ? 1 : 2
+                                        model: vb.v === "smallcard" ? 2 : 1
                                         Column {
                                             width: sketch.width
                                             spacing: Theme.paddingSmall / 2
                                             Rectangle { width: parent.width * 0.7; height: Theme.paddingMedium; color: sketch.ink }
                                             Rectangle {
                                                 width: parent.width
-                                                height: vb.v === "card" ? sketch.height * 0.55 : sketch.height * 0.22
+                                                height: sketch.height * (vb.v === "card" ? 0.55 : vb.v === "cardfull" ? 0.8 : 0.22)
                                                 color: sketch.dim; radius: Theme.paddingSmall
                                             }
                                             Rectangle { width: parent.width * 0.4; height: Theme.paddingSmall; color: sketch.dim }
@@ -330,7 +330,8 @@ Page {
                     wrapMode: Text.Wrap
                     font.pixelSize: Theme.fontSizeExtraSmall
                     color: Theme.secondaryColor
-                    text: ({ card: qsTr("Large cards with a text preview and full images."),
+                    text: ({ card: qsTr("Cards with a text preview and the picture fitted in a box."),
+                             cardfull: qsTr("Cards with pictures over the full width, at their own height."),
                              smallcard: qsTr("Cards with cropped images, more posts per screen."),
                              list: qsTr("Compact rows with a thumbnail."),
                              slides: qsTr("One post per screen. Swipe up for the next; double-tap to upvote.") })[app.pref("postView")] || ""

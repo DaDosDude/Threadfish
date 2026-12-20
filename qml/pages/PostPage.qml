@@ -66,11 +66,10 @@ Page {
         api.getPost(postId, function(err, p) {
             if (err) { app.fail(err); return }
             crossPosts = p.crossPosts || []
+            app.markOpened(p)       // before it goes to the feed: this copy still says unread
             post = p
             postRev++
             if (more.length === 0) setMore(crossPosts)
-            if (app.settings.markReadOnOpen && api.loggedIn && !p.read)
-                api.markPostRead(p.id, true, function() {})
             page.postEdited(p)
         })
     }
@@ -350,11 +349,6 @@ Page {
                 onClicked: page.moreActions()
             }
             MenuItem {
-                visible: !!post && api.loggedIn
-                text: post && post.saved ? qsTr("Unsave") : qsTr("Save")
-                onClicked: { var s = !post.saved; page.postFlag(function(cb) { api.savePost(post.id, s, cb) }, "saved", s) }
-            }
-            MenuItem {
                 text: qsTr("Comments: %1").arg(U.prettySort(page.sort))
                 onClicked: {
                     var p = pageStack.push(Qt.resolvedUrl("SelectionPage.qml"),
@@ -410,13 +404,13 @@ Page {
                     source: p ? p.creator.avatar : ""
                     fallback: p ? p.creator.name : ""
                 }
-                Label {
+                EmojiLabel {
                     anchors { left: av.right; leftMargin: Theme.paddingMedium; right: parent.right
                               rightMargin: Theme.horizontalPageMargin; verticalCenter: parent.verticalCenter }
                     truncationMode: TruncationMode.Fade
                     font.pixelSize: Theme.fontSizeExtraSmall
                     color: Theme.secondaryHighlightColor
-                    text: p ? app.who(p.creator) + " · " + U.ago(p.publishedMs)
+                    plain: p ? app.whoFlair(p.creator) + " · " + U.ago(p.publishedMs)
                               + (p.updatedMs ? " · " + qsTr("edited %1").arg(U.ago(p.updatedMs)) : "") : ""
                 }
             }
@@ -568,22 +562,17 @@ Page {
                 onPostUpdated: { page.post = post; page.postRev++; page.postEdited(post) }
             }
 
-            Row {
+            ActionRow {
                 visible: !!p
                 x: Theme.horizontalPageMargin - Theme.paddingMedium
-                spacing: Theme.paddingLarge
-                VoteControls {
-                    score: p ? p.score : 0
-                    myVote: p ? p.myVote : 0
-                    showScore: app.settings.showScores
-                    onVote: page.votePost(newVote)
-                }
-                StatLine {
-                    anchors.verticalCenter: parent.verticalCenter
-                    showScore: false
-                    comments: p ? p.comments : 0
-                    saved: !!p && !!p.saved
-                    fontSize: Theme.fontSizeSmall
+                width: parent.width - 2 * x
+                post: p
+                onAction: {
+                    if (name === "upvote") page.votePost(p.myVote === 1 ? 0 : 1)
+                    else if (name === "downvote") page.votePost(p.myVote === -1 ? 0 : -1)
+                    else if (name === "more") page.moreActions()
+                    else if (name === "comments") { if (model.count) list.positionViewAtIndex(0, ListView.Beginning) }
+                    else app.postAction(page.post, name, function() { page.postRev++; page.postEdited(page.post) })
                 }
             }
 

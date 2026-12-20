@@ -1,5 +1,5 @@
 TARGET = harbour-threadfish
-VERSION = 0.8.9
+VERSION = 0.8.10
 
 CONFIG += sailfishapp c++11
 QT += network qml dbus

@@ -60,8 +60,8 @@ Page {
                 fallback: modelData.username || "?"
             }
             Column {
-                anchors { left: pic.right; leftMargin: Theme.paddingMedium; right: parent.right
-                          rightMargin: Theme.horizontalPageMargin; verticalCenter: parent.verticalCenter }
+                anchors { left: pic.right; leftMargin: Theme.paddingMedium; right: unread.left
+                          rightMargin: Theme.paddingMedium; verticalCenter: parent.verticalCenter }
                 Label {
                     width: parent.width
                     text: modelData.username + "@" + modelData.instance
@@ -77,6 +77,11 @@ Page {
                           + (modelData.api ? " · " + qsTr("forced API %1").arg(modelData.api) : "")
                           + (row.current ? " · " + qsTr("active") : "")
                 }
+            }
+            CountBadge {
+                id: unread
+                anchors { right: parent.right; rightMargin: Theme.horizontalPageMargin; verticalCenter: parent.verticalCenter }
+                count: (api.unreadAll.each || [])[index] || 0
             }
             onClicked: {
                 api.switchAccount(index)

@@ -292,6 +292,15 @@ ApiCall Backend::lockPost(int postId, bool locked, const QString &reason) const
     return post(QStringLiteral("/post/lock"), b);
 }
 
+double Backend::imageRatio(const QJsonObject &pv)
+{
+    QJsonObject d = obj(pv, "image_details");
+    if (d.isEmpty())
+        d = obj(obj(pv, "post"), "image_details");
+    const int w = num(d, "width"), h = num(d, "height");
+    return w > 0 && h > 0 ? double(h) / w : 0;
+}
+
 ApiCall Backend::featurePost(int postId, bool featured) const
 {
     return post(QStringLiteral("/post/feature"),

@@ -37,6 +37,9 @@ Page {
     // A login saved by 0.8.8 or older that Sailfish Secrets hasn't unlocked since the
     // phone restarted: the account is still there. Unlocked once, the app keeps it itself.
     readonly property bool locked: api.currentAccount >= 0 && !api.loggedIn && api.tokenStorage === "locked"
+    // unread per account, and how many the other accounts have together
+    readonly property var unreadEach: api.unreadAll.each || []
+    readonly property int unreadElsewhere: Math.max(0, (api.unreadAll.total || 0) - (unreadEach[api.currentAccount] || 0))
     readonly property string myAvatar: api.currentAccount >= 0 && api.accounts[api.currentAccount] ? api.accounts[api.currentAccount].avatar : ""
     onAccountsOpenChanged: if (accountsOpen) api.refreshAvatars()
     function switchTo(i) {
@@ -82,8 +85,8 @@ Page {
                     fallback: api.username || "?"
                 }
                 Column {
-                    anchors { left: me.right; leftMargin: Theme.paddingMedium; right: parent.right
-                              rightMargin: Theme.horizontalPageMargin; verticalCenter: parent.verticalCenter }
+                    anchors { left: me.right; leftMargin: Theme.paddingMedium; right: elsewhere.left
+                              rightMargin: Theme.paddingMedium; verticalCenter: parent.verticalCenter }
                     EmojiLabel {
                         width: parent.width
                         plain: api.loggedIn ? (api.site.displayName || api.username) : page.locked ? api.username : qsTr("Anonymous")
@@ -99,6 +102,13 @@ Page {
                         font.pixelSize: Theme.fontSizeExtraSmall
                         color: Theme.secondaryColor
                     }
+                }
+                // something unread on another account, while the list is closed
+                CountBadge {
+                    id: elsewhere
+                    objectName: "unreadElsewhere"
+                    anchors { right: parent.right; rightMargin: Theme.horizontalPageMargin; verticalCenter: parent.verticalCenter }
+                    count: page.accountsOpen ? 0 : page.unreadElsewhere
                 }
             }
 
@@ -122,12 +132,17 @@ Page {
                             fallback: modelData.username || "?"
                         }
                         Label {
-                            anchors { left: otherAvatar.right; leftMargin: Theme.paddingMedium; right: parent.right; rightMargin: Theme.horizontalPageMargin }
+                            anchors { left: otherAvatar.right; leftMargin: Theme.paddingMedium; right: otherUnread.left; rightMargin: Theme.paddingMedium }
                             anchors.verticalCenter: parent.verticalCenter
                             text: modelData.username ? modelData.username + "@" + modelData.instance
                                                      : qsTr("Anonymous") + " · " + modelData.instance
                             truncationMode: TruncationMode.Fade
                             font.pixelSize: Theme.fontSizeSmall
+                        }
+                        CountBadge {
+                            id: otherUnread
+                            anchors { right: parent.right; rightMargin: Theme.horizontalPageMargin; verticalCenter: parent.verticalCenter }
+                            count: page.unreadEach[index] || 0
                         }
                     }
                 }

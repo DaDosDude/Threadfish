@@ -289,12 +289,16 @@ QVariantMap ApiClient::unreadAll() const
 {
     QSettings s;
     int total = 0, with = 0, all = 0;
+    QVariantList each;          // in the order of accounts
     for (const QVariant &v : m_accounts) {
         const QVariantMap a = v.toMap();
-        if (a.value(QStringLiteral("token")).toString().isEmpty())
+        if (a.value(QStringLiteral("token")).toString().isEmpty()) {
+            each.append(0);
             continue;
+        }
         const int n = s.value(QStringLiteral("account/%1/unread").arg(accountKeyOf(a)), 0).toInt();
         ++all;
+        each.append(n);
         total += n;
         with += n > 0 ? 1 : 0;
     }
@@ -302,6 +306,7 @@ QVariantMap ApiClient::unreadAll() const
     m.insert(QStringLiteral("total"), total);
     m.insert(QStringLiteral("accounts"), with);
     m.insert(QStringLiteral("checked"), all);
+    m.insert(QStringLiteral("each"), each);
     return m;
 }
 

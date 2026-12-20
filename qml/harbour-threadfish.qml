@@ -45,7 +45,7 @@ ApplicationWindow {
         property string defaultCommentSort: ""
         property bool openLinksInApp: true      // route fediverse links in-app
         // Sync-style layout
-        property string postView: "card"         // card | smallcard | list | slides
+        property string postView: "card"         // card | cardfull | smallcard | list | slides
         property bool inboxShowRead: false      // inbox lists read items too
         property bool solidBackground: false    // plain black/white pages instead of the ambience picture
         property bool markReadOnScroll: false
@@ -67,6 +67,8 @@ ApplicationWindow {
         property bool confirmDiscard: true
         property bool haptics: true
         property bool upvoteOnSave: false
+        property bool askUnsave: true            // a moment to undo before something leaves Saved
+        property bool commentHint: false         // told once that a long press hides a comment
         property bool drawerSubsOpen: false     // sidebar: subscription list expanded
         property bool hideMicroblogs: true      // PieFed: Mastodon-style posts in the local "microblogs" community
         // media
@@ -221,6 +223,35 @@ ApplicationWindow {
             if (changed) changed()
         })
     }
+    // Opening a post, or just its picture, gallery or video, makes it read (setting).
+    function markOpened(post, changed) {
+        if (!api.loggedIn || !settings.markReadOnOpen || !post || post.read) return
+        post.read = true
+        if (changed) changed()
+        api.markPostRead(post.id, true, function(err) {
+            if (err) { post.read = false; if (changed) changed() }      // no message: you only looked at something
+        })
+    }
+    // Saving is instant; taking something off Saved gives a moment to undo (setting).
+    function setSaved(item, kind, changed, removed) {
+        var want = !item.saved
+        var go = function() {
+            item.saved = want
+            if (changed) changed()
+            notify(want ? qsTr("Saved") : qsTr("Removed from saved"))
+            var cb = function(err) {
+                // PieFed calls it an error when it already was the way we want it
+                if (!err || /already been bookmarked|was not bookmarked/i.test(err)) return
+                item.saved = !want; fail(err); if (changed) changed()
+            }
+            if (kind === "post") api.savePost(item.id, want, cb); else api.saveComment(item.id, want, cb)
+        }
+        if (want && settings.upvoteOnSave && item.myVote !== 1) {
+            if (kind === "post") postAction(item, "upvote", changed, removed); else commentAction(item, "upvote", changed)
+        }
+        if (want || !settings.askUnsave) go()
+        else Remorse.popupAction(pageStack.currentPage, qsTr("Removing from saved"), go)
+    }
     function postAction(post, action, changed, removed) {
         if (action === "upvote" || action === "downvote" || action === "save") buzz(false)
         switch (action) {
@@ -236,13 +267,7 @@ ApplicationWindow {
             break
         // Optimistic: the UI changes at once and rolls back if the server says no.
         case "save":
-            var nowSaved = !post.saved
-            if (nowSaved && settings.upvoteOnSave && post.myVote !== 1) postAction(post, "upvote", changed, removed)
-            post.saved = nowSaved; if (changed) changed()
-            notify(nowSaved ? qsTr("Saved") : qsTr("Unsaved"))
-            api.savePost(post.id, nowSaved, function(err) {
-                if (err) { post.saved = !nowSaved; fail(err); if (changed) changed() }
-            })
+            setSaved(post, "post", changed, removed)
             break
         case "hide":
             if (removed) removed()
@@ -267,7 +292,11 @@ ApplicationWindow {
         case "crosspost":
             crosspost(post)
             break
+        case "viewed":
+            markOpened(post, changed)
+            break
         case "open":
+            if (post.gallery || U.isImagePost(post) || isVideoPost(post)) markOpened(post, changed)
             if (post.gallery) openGallery(post.gallery, 0, post.title)
             else if (U.isImagePost(post)) openImage(post.url, post.title)
             else if (isVideoPost(post)) playPost(post)
@@ -341,13 +370,7 @@ ApplicationWindow {
             })
             break
         case "save":
-            var cSaved = !c.saved
-            if (cSaved && settings.upvoteOnSave && c.myVote !== 1) commentAction(c, "upvote", changed)
-            c.saved = cSaved; if (changed) changed()
-            notify(cSaved ? qsTr("Saved") : qsTr("Unsaved"))
-            api.saveComment(c.id, cSaved, function(err) {
-                if (err) { c.saved = !cSaved; fail(err); if (changed) changed() }
-            })
+            setSaved(c, "comment", changed)
             break
         case "share":
             Clipboard.text = c.apId; notify(qsTr("Link copied"))
@@ -487,6 +510,25 @@ ApplicationWindow {
         var q = person.qualifiedName || person.name || ""
         return settings.showInstanceNames ? q : U.splitName(q).name
     }
+    // PieFed: what someone calls themselves in this community, behind their name.
+    function flairOf(person) {
+        var f = person && person.flair ? ("" + person.flair).trim() : ""
+        return !f ? "" : " [" + (f.length > 24 ? f.substring(0, 23).trim() + "…" : f) + "]"
+    }
+    function whoFlair(person) { return who(person) + flairOf(person) }
+    // The same for StyledText, with emoji as pictures.
+    function flairHtml(person, size) {
+        var f = flairOf(person)
+        if (!f) return ""
+        return (settings.colorEmoji ? markdown.emojify(f, Math.round(size * 1.15)) : "")
+               || f.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    }
+    readonly property var postViews: ["smallcard", "card", "cardfull", "list", "slides"]
+    function postViewName(v) {
+        return ({ smallcard: qsTr("Small card"), card: qsTr("Medium card"), cardfull: qsTr("Full card"), list: qsTr("List"), slides: qsTr("Slides") })[v] || v
+    }
+    // Heights of pictures whose size the server didn't tell, once seen.
+    property var pictureRatios: ({})
     function postHidden(p) {
         return settings.hideBots && !!p.creator && !!p.creator.bot
     }
@@ -569,7 +611,7 @@ ApplicationWindow {
         "postView", "inboxShowRead", "solidBackground", "markReadOnScroll", "showUpvotePercent", "commentNavButton", "fontScale",
         "filterKeywords", "filterCommunities", "imageQuality", "autoplaySlides", "muteVideos", "loopVideos", "thirdPartyVideos", "colorEmoji",
         "hideBots", "collapseReplies", "showAvatars", "showInstanceNames", "filterCommentKeywords", "rememberCommunitySort",
-        "openLinksWith", "confirmDiscard", "haptics", "upvoteOnSave", "hideMicroblogs"]
+        "openLinksWith", "confirmDiscard", "haptics", "upvoteOnSave", "askUnsave", "hideMicroblogs"]
     function exportableSettings() {
         var out = {}
         for (var i = 0; i < settingKeys.length; i++) out[settingKeys[i]] = settingsGroup[settingKeys[i]]

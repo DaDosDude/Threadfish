@@ -406,6 +406,7 @@ QVariantMap LemmyV4Backend::normPost(const QJsonObject &pv) const
     m.insert(QStringLiteral("body"), str(p, "body"));
     m.insert(QStringLiteral("url"), str(p, "url"));
     m.insert(QStringLiteral("thumbnail"), str(p, "thumbnail_url"));
+    m.insert(QStringLiteral("imageRatio"), imageRatio(pv));
     m.insert(QStringLiteral("altText"), str(p, "alt_text"));
     m.insert(QStringLiteral("nsfw"), flag(p, "nsfw"));
     m.insert(QStringLiteral("locked"), flag(p, "locked"));

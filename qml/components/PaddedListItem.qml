@@ -9,6 +9,15 @@ ListItem {
     default property alias content: contentRoot.data
     property real contentPadding: 0
 
+    // Lights up when a press turns into a long press, and stays lit with its menu.
+    // Not on every touch (the row would flash whenever a scroll starts on it), and
+    // without Silica's own short flash, which made a long press flicker.
+    property bool held: false
+    highlighted: menuOpen || held
+    _showPress: highlighted
+    Timer { interval: 300; running: li.pressed; onTriggered: li.held = true }
+    onPressedChanged: if (!pressed) held = false
+
     contentHeight: contentRoot.height + 2 * contentPadding
 
     Item {

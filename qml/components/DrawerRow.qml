@@ -24,20 +24,9 @@ BackgroundItem {
         truncationMode: TruncationMode.Fade
         color: row.highlighted ? Theme.highlightColor : Theme.primaryColor
     }
-    Rectangle {
+    CountBadge {
         id: badge
         anchors { right: parent.right; rightMargin: row.count > 0 ? Theme.horizontalPageMargin : 0; verticalCenter: parent.verticalCenter }
-        visible: row.count > 0
-        width: row.count > 0 ? Math.max(height, badgeLabel.width + Theme.paddingMedium) : 0
-        height: badgeLabel.height + Theme.paddingSmall
-        radius: height / 2
-        color: Theme.highlightBackgroundColor
-        Label {
-            id: badgeLabel
-            anchors.centerIn: parent
-            text: row.count
-            font.pixelSize: Theme.fontSizeExtraSmall
-            font.bold: true
-        }
+        count: row.count
     }
 }

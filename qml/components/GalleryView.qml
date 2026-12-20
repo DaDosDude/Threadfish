@@ -12,6 +12,7 @@ Item {
     property bool claimAlways: false    // Slides: the gallery fills the screen, so it owns sideways swipes
     property int currentIndex: 0
     signal tapped(int index)
+    signal held()
 
     // A string, so nothing is rebuilt (and reset to the first picture) when the
     // post is replaced by a copy with the same pictures.
@@ -116,6 +117,7 @@ Item {
         onReleased: if (sideways) root.go(Math.abs(strip.drag) < root.width / 8 ? 0 : strip.drag < 0 ? 1 : -1)
         onCanceled: { sideways = false; root.go(0) }
         onClicked: if (!moved) root.tapped(root.currentIndex)
+        onPressAndHold: if (!moved) root.held()
     }
 
     // arrows, only where there is a picture to go to

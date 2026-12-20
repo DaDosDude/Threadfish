@@ -229,6 +229,8 @@ public:
     // A URL QtMultimedia can play directly, or "" (YouTube etc. open outside).
     static QString videoUrl(const QString &url, const QString &contentType, const QString &embedUrl);
     static QJsonArray listOf(const QJsonObject &resp, const char *key);
+    // height / width of the picture, 0 when the server doesn't say (Lemmy next to the post, PieFed in it)
+    static double imageRatio(const QJsonObject &postView);
     static ApiCall get(const QString &path);
     static ApiCall post(const QString &path, const QJsonObject &body = QJsonObject());
     static ApiCall put(const QString &path, const QJsonObject &body);

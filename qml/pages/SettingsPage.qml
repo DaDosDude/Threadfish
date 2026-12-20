@@ -46,10 +46,10 @@ Page {
             SectionHeader { text: qsTr("Layout") }
             ValueButton {
                 label: qsTr("Post view")
-                value: ({ card: qsTr("Card"), smallcard: qsTr("Small card"), list: qsTr("List"), slides: qsTr("Slides") })[app.pref("postView")] || app.pref("postView")
+                value: app.postViewName(app.pref("postView"))
                 description: qsTr("For this account. Slides: one post per screen, swipe up for the next")
-                onClicked: page.pick(qsTr("Post view"), ["card", "smallcard", "list", "slides"], app.pref("postView"),
-                                     function(v) { app.setPref("postView", v) }, [qsTr("Card"), qsTr("Small card"), qsTr("List"), qsTr("Slides (swipe up)")])
+                onClicked: page.pick(qsTr("Post view"), app.postViews, app.pref("postView"),
+                                     function(v) { app.setPref("postView", v) }, app.postViews.map(app.postViewName))
             }
             TextSwitch {
                 text: qsTr("Solid background")
@@ -120,6 +120,7 @@ Page {
             }
             TextSwitch {
                 text: qsTr("Mark posts read when opened")
+                description: qsTr("Also when you open only the picture or video")
                 checked: s.markReadOnOpen
                 onClicked: s.markReadOnOpen = checked
             }
@@ -276,6 +277,12 @@ Page {
                 text: qsTr("Upvote when saving")
                 checked: s.upvoteOnSave
                 onClicked: s.upvoteOnSave = checked
+            }
+            TextSwitch {
+                text: qsTr("Time to undo when removing from saved")
+                description: qsTr("A bar at the top, tap it to keep the post or comment saved")
+                checked: s.askUnsave
+                onClicked: s.askUnsave = checked
             }
             TextSwitch {
                 text: qsTr("Show read items in the inbox")

@@ -4,20 +4,23 @@ import "Utils.js" as U
 
 // A post in a feed. Layout follows app.postView (per account):
 //   card      - Sync large card: header, title, body preview, image, action bar
+//   cardfull  - card with the picture over the full width at its own height
 //   smallcard - card without body preview, compact image
 //   list      - thumbnail left, title + two meta lines (long-press for the menu)
+// The cards have their buttons in view (ActionRow); a long press opens "more".
 // Every user action is emitted as action(name); pages forward to app.postAction().
 PaddedListItem {
     id: pi
-    // No press highlight, as with comments: the row would light up whenever a scroll
-    // starts on it. The long-press menu still marks its row.
-    highlighted: menuOpen
+    openMenuOnPressAndHold: view === "list"
+    onPressAndHold: if (view !== "list") { app.buzz(true); moreActions() }
     property var post
     property bool showCommunity: true
     property string view: app.postView === "slides" ? "card" : app.postView
     signal action(string name)
 
 
+    readonly property bool full: view === "cardfull"
+    readonly property real maxPicture: Math.max(app.width, app.height) * 0.85     // "Full card": about one screen
     readonly property bool hideMedia: !!post.nsfw && app.settings.blurNsfw
     readonly property bool isImage: U.isImagePost(post)
     readonly property bool isVideo: !isImage && app.isVideoPost(post)     // a file, or a video site's page
@@ -31,7 +34,7 @@ PaddedListItem {
     readonly property string metaLine: {
         var parts = []
         var u = U.splitName(post.creator.qualifiedName || post.creator.name)
-        parts.push("<b>" + u.name + "</b><font color='" + Theme.secondaryColor + "'>" + (app.settings.showInstanceNames ? u.host : "") + "</font>")
+        parts.push("<b>" + u.name + "</b>" + app.flairHtml(post.creator, app.fs(Theme.fontSizeExtraSmall)) + "<font color='" + Theme.secondaryColor + "'>" + (app.settings.showInstanceNames ? u.host : "") + "</font>")
         parts.push(U.timeLine(post))
         if (domain) parts.push(domain)
         if (app.settings.showUpvotePercent && U.upvotePercent(post)) parts.push(U.upvotePercent(post))
@@ -47,6 +50,8 @@ PaddedListItem {
         if (pi.gallery.length) app.openGallery(pi.gallery, 0, post.title)
         else if (pi.isVideo) app.playPost(post)
         else if (pi.isImage) app.openImage(post.url, post.title)
+        else return
+        pi.action("viewed")
     }
 
     // ---------------------------------------------------------------- views
@@ -139,7 +144,7 @@ PaddedListItem {
 
             // body preview box
             Loader {
-                active: pi.view === "card" && !!post.body && !pi.mediaSrc && !pi.gallery.length
+                active: (pi.view === "card" || pi.view === "cardfull") && !!post.body && !pi.mediaSrc && !pi.gallery.length
                 visible: active
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * x
@@ -167,14 +172,15 @@ PaddedListItem {
             Loader {
                 active: pi.gallery.length > 0 && app.settings.showThumbnails
                 visible: active
-                x: Theme.horizontalPageMargin
+                x: pi.full ? 0 : Theme.horizontalPageMargin
                 width: parent.width - 2 * x
                 sourceComponent: GalleryView {
-                    height: pi.view === "smallcard" ? width * 0.45 : width * 0.75
+                    height: pi.view === "smallcard" ? width * 0.45 : pi.full ? Math.min(pi.maxPicture, width * Math.max(0.75, Math.min(1.3, post.imageRatio || 1))) : width * 0.75
+                    onHeld: { app.buzz(true); pi.moreActions() }
                     images: pi.gallery
                     hidden: pi.hideMedia
                     fillMode: pi.view === "smallcard" ? Image.PreserveAspectCrop : Image.PreserveAspectFit
-                    onTapped: app.openGallery(pi.gallery, index, post.title)
+                    onTapped: { app.openGallery(pi.gallery, index, post.title); pi.action("viewed") }
                 }
             }
 
@@ -182,12 +188,17 @@ PaddedListItem {
             Loader {
                 active: (!!pi.mediaSrc || pi.isVideo) && app.settings.showThumbnails
                 visible: active
-                x: Theme.horizontalPageMargin
+                x: pi.full ? 0 : Theme.horizontalPageMargin
                 width: parent.width - 2 * x
-                // Fixed height: a box that grows when the picture arrives makes
-                // the whole list jump while scrolling.
+                // Fixed height: a box that grows when the picture arrives makes the whole list
+                // jump while scrolling. "Full card" takes the size the server tells, or the one
+                // seen before; only when there is none it starts square and settles once loaded.
                 sourceComponent: Item {
-                height: pi.view === "smallcard" ? width * 0.45 : width * 0.75
+                id: box
+                property real seen: app.pictureRatios[pi.mediaSrc] || 0
+                readonly property real ratio: pi.hideMedia || pi.bareVideo ? 0.5625 : post.imageRatio || seen || (pi.isVideo ? 0.5625 : 1)
+                readonly property bool cut: pi.full && width * ratio > pi.maxPicture + 1     // too tall: its top, and a hint
+                height: pi.view === "smallcard" ? width * 0.45 : pi.full ? Math.min(width * ratio, pi.maxPicture) : width * 0.75
                 clip: true
                 Rectangle { anchors.fill: parent; radius: Theme.paddingMedium; color: pi.bareVideo ? "black" : Theme.rgba(Theme.highlightBackgroundColor, 0.1) }
                 Image {
@@ -195,8 +206,29 @@ PaddedListItem {
                     anchors.fill: parent
                     source: !pi.hideMedia ? app.imgUrl(pi.mediaSrc, "full") : ""
                     sourceSize.width: width
-                    fillMode: pi.view === "smallcard" ? Image.PreserveAspectCrop : Image.PreserveAspectFit
+                    fillMode: pi.view === "smallcard" || box.cut ? Image.PreserveAspectCrop : Image.PreserveAspectFit
+                    verticalAlignment: box.cut ? Image.AlignTop : Image.AlignVCenter
                     asynchronous: true
+                    onStatusChanged: if (status === Image.Ready && pi.full && !post.imageRatio && implicitWidth > 0) {
+                        var r = implicitHeight / implicitWidth
+                        app.pictureRatios[pi.mediaSrc] = r
+                        box.seen = r
+                    }
+                }
+                Rectangle {
+                    visible: box.cut
+                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                    height: Theme.itemSizeLarge
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: "transparent" }
+                        GradientStop { position: 1.0; color: Theme.rgba("black", 0.8) }
+                    }
+                    Label {
+                        anchors { bottom: parent.bottom; bottomMargin: Theme.paddingMedium; horizontalCenter: parent.horizontalCenter }
+                        text: qsTr("Tap for the whole picture")
+                        font.pixelSize: Theme.fontSizeExtraSmall
+                        color: "white"
+                    }
                 }
                 Label {
                     anchors.centerIn: parent
@@ -214,7 +246,7 @@ PaddedListItem {
                 MouseArea {
                     anchors.fill: parent
                     onClicked: pi.openImage()
-                    onPressAndHold: if (pi.isImage) app.peek(post.url)
+                    onPressAndHold: if (pi.isImage) app.peek(post.url); else { app.buzz(true); pi.moreActions() }
                     onReleased: app.unpeek()
                     onCanceled: app.unpeek()
                 }
@@ -241,17 +273,17 @@ PaddedListItem {
                 }
             }
 
-            // score, comments, saved: one line of text (votes and the rest: long-press menu)
-            StatLine {
-                x: Theme.horizontalPageMargin
-                showScore: app.settings.showScores
-                score: post.score; myVote: post.myVote; comments: post.comments
-                unread: post.read ? post.unreadComments : 0
-                saved: !!post.saved
+            ActionRow {
+                x: Theme.horizontalPageMargin - Theme.paddingMedium
+                width: parent.width - 2 * x
+                post: pi.post
                 fontSize: app.fs(Theme.fontSizeExtraSmall)
-                color: pi.voteColor
+                onAction: {
+                    if (name === "more") pi.moreActions()
+                    else if (name === "comments") pi.clicked(null)
+                    else pi.action(name)
+                }
             }
-            Item { width: 1; height: Theme.paddingSmall }
             Separator { width: parent.width; color: Theme.rgba(Theme.secondaryColor, 0.4) }
         }
     }
@@ -335,7 +367,7 @@ PaddedListItem {
                     truncationMode: TruncationMode.Fade
                     font.pixelSize: app.fs(Theme.fontSizeExtraSmall)
                     color: Theme.secondaryColor
-                    text: (pi.showCommunity ? pi.communityLine : "<b>" + U.splitName(post.creator.name).name + "</b>")
+                    text: (pi.showCommunity ? pi.communityLine : "<b>" + U.splitName(post.creator.name).name + "</b>" + app.flairHtml(post.creator, app.fs(Theme.fontSizeExtraSmall)))
                           + " • " + U.timeLine(post) + (pi.domain ? " • " + pi.domain : "")
                           + (post.nsfw ? " • <font color='" + Theme.errorColor + "'>NSFW</font>" : "")
                 }
@@ -390,7 +422,8 @@ PaddedListItem {
     }
 
     // Long press: upvote / downvote / save / more (logged out: open link, more).
-    menu: Component { ContextMenu {
+    menu: view === "list" ? listMenu : null
+    Component { id: listMenu; ContextMenu {
         id: postMenu
         Item {
             visible: api.loggedIn
