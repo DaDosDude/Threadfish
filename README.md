@@ -14,7 +14,7 @@ Sailfish OS 5.1 or later, on a 64-bit phone (aarch64).
 **With [Harpoon](https://github.com/JuhaniLehtimaeki/Harpoon)** (installs it and keeps it up to date): add
 `https://github.com/DaDosDude/Threadfish`, or scan this code with **Scan QR code**:
 
-<img src="artwork/add-to-harpoon.png" alt="QR code: https://github.com/DaDosDude/Threadfish" width="180">
+<img src="artwork/add-to-harpoon.png" alt="QR code that adds Threadfish to Harpoon" width="180">
 
 **By hand:** download `harbour-threadfish-<version>.aarch64.rpm` from the
 [latest release](https://github.com/DaDosDude/Threadfish/releases/latest) and open it.
