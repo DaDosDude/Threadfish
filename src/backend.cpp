@@ -292,6 +292,22 @@ ApiCall Backend::lockPost(int postId, bool locked, const QString &reason) const
     return post(QStringLiteral("/post/lock"), b);
 }
 
+ApiCall Backend::routed(const char *method, const char *path, const QVariantMap &args)
+{
+    ApiCall c;
+    c.method = QLatin1String(method);
+    c.path = QLatin1String(path);
+    if (c.method == QLatin1String("GET")) {
+        for (auto it = args.constBegin(); it != args.constEnd(); ++it)
+            c.query.addQueryItem(it.key(), it.value().type() == QVariant::Bool
+                                 ? (it.value().toBool() ? QStringLiteral("true") : QStringLiteral("false"))
+                                 : it.value().toString());
+    } else {
+        c.body = QJsonObject::fromVariantMap(args);
+    }
+    return c;
+}
+
 double Backend::imageRatio(const QJsonObject &pv)
 {
     QJsonObject d = obj(pv, "image_details");
@@ -721,8 +737,9 @@ ApiCall Backend::registrationCount() const
 
 ApiCall Backend::listReports(const QString &kind, const QString &page, bool unresolvedOnly, int communityId) const
 {
-    ApiCall c = get(kind == QLatin1String("comment") ? QStringLiteral("/comment/report/list")
-                                                     : QStringLiteral("/post/report/list"));
+    ApiCall c = get(kind == QLatin1String("message") ? pmReportPath() + QStringLiteral("/list")
+                    : kind == QLatin1String("comment") ? QStringLiteral("/comment/report/list")
+                                                       : QStringLiteral("/post/report/list"));
     addPaging(c, page, 20);
     c.query.addQueryItem(QStringLiteral("unresolved_only"), unresolvedOnly ? QStringLiteral("true") : QStringLiteral("false"));
     if (communityId > 0)
@@ -732,8 +749,9 @@ ApiCall Backend::listReports(const QString &kind, const QString &page, bool unre
 
 ApiCall Backend::resolveReport(const QString &kind, int reportId, bool resolved) const
 {
-    return put(kind == QLatin1String("comment") ? QStringLiteral("/comment/report/resolve")
-                                                : QStringLiteral("/post/report/resolve"),
+    return put(kind == QLatin1String("message") ? pmReportPath() + QStringLiteral("/resolve")
+               : kind == QLatin1String("comment") ? QStringLiteral("/comment/report/resolve")
+                                                  : QStringLiteral("/post/report/resolve"),
                J({{"report_id", reportId}, {"resolved", resolved}}));
 }
 
@@ -793,7 +811,9 @@ ApiCall Backend::purge(const QString &kind, int id, const QString &reason) const
 ApiCall Backend::modlog(const QString &page, int communityId, int personId) const
 {
     ApiCall c = get(QStringLiteral("/modlog"));
-    addPaging(c, page, 20);
+    // Lemmy 0.19 fills the limit for each of its 15 kinds of action: 20 meant up to 300
+    // entries and half a megabyte, so slow that the page looked stuck. 5 a kind is plenty.
+    addPaging(c, page, software() == QLatin1String("lemmy") ? 5 : 20);
     if (communityId > 0)
         c.query.addQueryItem(QStringLiteral("community_id"), QString::number(communityId));
     if (personId > 0)
@@ -811,6 +831,24 @@ static QString published(const QJsonObject &o)
 // post/comment view once creator is swapped back to the author.
 QVariantMap Backend::normReport(const QJsonObject &view, const QString &kind) const
 {
+    if (kind == QLatin1String("message")) {     // the same shape on all three servers
+        const QJsonObject r = obj(view, "private_message_report");
+        const QJsonObject resolver = obj(view, "resolver");
+        QVariantMap m;
+        m.insert(QStringLiteral("kind"), QStringLiteral("message"));
+        m.insert(QStringLiteral("id"), num(r, "id"));
+        m.insert(QStringLiteral("reason"), str(r, "reason"));
+        m.insert(QStringLiteral("resolved"), flag(r, "resolved"));
+        m.insert(QStringLiteral("publishedMs"), parseTimestamp(published(r)));
+        m.insert(QStringLiteral("reporter"), normPerson(obj(view, "creator")));
+        m.insert(QStringLiteral("resolver"), resolver.isEmpty() ? QVariant() : QVariant(normPerson(resolver)));
+        m.insert(QStringLiteral("author"), normPerson(obj(view, "private_message_creator")));
+        m.insert(QStringLiteral("originalText"), nonEmpty(str(obj(view, "private_message"), "content"), str(r, "original_pm_text")));
+        m.insert(QStringLiteral("post"), QVariant());
+        m.insert(QStringLiteral("comment"), QVariant());
+        m.insert(QStringLiteral("community"), QVariant());
+        return m;
+    }
     const bool isComment = kind == QLatin1String("comment");
     const QJsonObject r = obj(view, isComment ? "comment_report" : "post_report");
     const QJsonObject author = obj(view, isComment ? "comment_creator" : "post_creator");
@@ -853,7 +891,8 @@ QVariantList Backend::normReports(const QJsonObject &resp, const QString &kind) 
 {
     QVariantList out;
     const bool isComment = kind == QLatin1String("comment");
-    for (const QJsonValue &v : resp.value(QLatin1String(isComment ? "comment_reports" : "post_reports")).toArray())
+    const char *key = kind == QLatin1String("message") ? "private_message_reports" : isComment ? "comment_reports" : "post_reports";
+    for (const QJsonValue &v : resp.value(QLatin1String(key)).toArray())
         out.append(normReport(v.toObject(), kind));
     return out;
 }
@@ -880,8 +919,12 @@ QVariantList Backend::normRegistrations(const QJsonObject &resp) const
         m.insert(QStringLiteral("email"), str(obj(view, "creator_local_user"), "email"));
         m.insert(QStringLiteral("publishedMs"), parseTimestamp(published(a)));
         const bool decided = num(a, "admin_id") > 0 || !admin.isEmpty();
+        // Lemmy marks the outcome on the person (accepted_application); a denial needs no
+        // reason, so the reason alone showed some denied people as approved
+        const QJsonObject lu = obj(view, "creator_local_user");
+        const bool accepted = lu.contains(QLatin1String("accepted_application")) ? flag(lu, "accepted_application") : deny.isEmpty();
         m.insert(QStringLiteral("status"), !decided ? QStringLiteral("pending")
-                                         : deny.isEmpty() ? QStringLiteral("approved") : QStringLiteral("denied"));
+                                         : accepted ? QStringLiteral("approved") : QStringLiteral("denied"));
         m.insert(QStringLiteral("denyReason"), deny);
         m.insert(QStringLiteral("admin"), admin.isEmpty() ? QVariant() : QVariant(normPerson(admin)));
         out.append(m);
@@ -1041,6 +1084,13 @@ QVariantList Backend::normTopicTree(const QJsonObject &resp, const char *key) co
         m.insert(QStringLiteral("name"), nonEmpty(str(o, "title"), str(o, "name")));
         m.insert(QStringLiteral("slug"), str(o, "name"));
         m.insert(QStringLiteral("description"), str(o, "description"));
+        m.insert(QStringLiteral("communitiesCount"), num(o, "communities_count"));
+        m.insert(QStringLiteral("subscribers"), num(o, "subscriptions_count"));
+        m.insert(QStringLiteral("subscribed"), flag(o, "subscribed"));
+        m.insert(QStringLiteral("activityAlert"), flag(o, "activity_alert"));   // topics: notified of new posts
+        m.insert(QStringLiteral("nsfw"), flag(o, "nsfw"));
+        m.insert(QStringLiteral("userId"), num(o, "user_id"));          // feeds: who made it
+        m.insert(QStringLiteral("actorId"), str(o, "actor_id"));
         QVariantList comms;
         for (const QJsonValue &c : o.value(QLatin1String("communities")).toArray())
             comms.append(normCommunity(QJsonObject{{QStringLiteral("community"), c.toObject()}}));

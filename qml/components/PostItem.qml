@@ -3,9 +3,9 @@ import Sailfish.Silica 1.0
 import "Utils.js" as U
 
 // A post in a feed. Layout follows app.postView (per account):
-//   card      - Sync large card: header, title, body preview, image, action bar
+//   card      - medium card: header, title, body preview, picture, buttons
 //   cardfull  - card with the picture over the full width at its own height
-//   smallcard - card without body preview, compact image
+//   smallcard - small card: no body preview, a lower picture
 //   list      - thumbnail left, title + two meta lines (long-press for the menu)
 // The cards have their buttons in view (ActionRow); a long press opens "more".
 // Every user action is emitted as action(name); pages forward to app.postAction().
@@ -20,6 +20,13 @@ PaddedListItem {
 
 
     readonly property bool full: view === "cardfull"
+    // cards: a link with a picture shows it large, with the site under it (List keeps the square)
+    readonly property bool bigLink: view !== "list" && !mediaSrc && !isVideo && gallery.length === 0 && !!post.url
+                                    && !!post.thumbnail && app.settings.showThumbnails
+    function openPostUrl() { if (webLink) app.openPostLink(post.url); else app.openLink(post.url) }
+    // a web page (asks first in List view); not a picture, video or fediverse link, even when
+    // the server calls the post a link
+    readonly property bool webLink: !!post.url && !isImage && !isVideo && gallery.length === 0 && app.webLinkTarget(post.url) !== ""
     readonly property real maxPicture: Math.max(app.width, app.height) * 0.85     // "Full card": about one screen
     readonly property bool hideMedia: !!post.nsfw && app.settings.blurNsfw
     readonly property bool isImage: U.isImagePost(post)
@@ -31,10 +38,15 @@ PaddedListItem {
     // Big media box: images and videos (their thumbnail, if there is one).
     readonly property string mediaSrc: isImage ? post.url : (isVideo ? (post.thumbnail || "") : "")
     readonly property string domain: post.url && !isImage && !post.gallery ? U.hostOf(post.url).replace(/^www\./, "") : ""
+    // who posted it: name, flair, and @instance in grey (Settings: Show instance names)
+    readonly property string authorHtml: {
+        var u = U.splitName(post.creator.qualifiedName || post.creator.name)
+        return "<b>" + u.name + "</b>" + app.flairHtml(post.creator, app.fs(Theme.fontSizeExtraSmall))
+               + (app.settings.showInstanceNames && u.host ? "<font color='" + Theme.secondaryColor + "'>" + u.host + "</font>" : "")
+    }
     readonly property string metaLine: {
         var parts = []
-        var u = U.splitName(post.creator.qualifiedName || post.creator.name)
-        parts.push("<b>" + u.name + "</b>" + app.flairHtml(post.creator, app.fs(Theme.fontSizeExtraSmall)) + "<font color='" + Theme.secondaryColor + "'>" + (app.settings.showInstanceNames ? u.host : "") + "</font>")
+        parts.push(authorHtml)
         parts.push(U.timeLine(post))
         if (domain) parts.push(domain)
         if (app.settings.showUpvotePercent && U.upvotePercent(post)) parts.push(U.upvotePercent(post))
@@ -118,7 +130,7 @@ PaddedListItem {
                 // which keeps delegate creation cheap while scrolling.
                 Loader {
                     id: linkThumb
-                    active: !pi.mediaSrc && !pi.isVideo && !pi.gallery.length && (!!post.thumbnail || !!pi.domain) && app.settings.showThumbnails
+                    active: !pi.bigLink && !pi.mediaSrc && !pi.isVideo && !pi.gallery.length && (!!post.thumbnail || !!pi.domain) && app.settings.showThumbnails
                     visible: active
                     anchors.right: parent.right
                     width: Theme.itemSizeExtraLarge || Theme.itemSizeLarge * 1.3
@@ -139,6 +151,83 @@ PaddedListItem {
                     Icon { anchors.centerIn: parent; visible: !post.thumbnail || pi.hideMedia; source: U.kindIcon(post.kind) }
                     MouseArea { objectName: "thumbArea"; anchors.fill: parent; onClicked: pi.clicked(null) }   // the post; its link is one tap away there
                     }
+                }
+            }
+
+            // a link's picture, large: the picture, then the site and address; a tap opens the link
+            Loader {
+                id: bigLinkBox
+                active: pi.bigLink
+                visible: active
+                x: pi.full ? 0 : Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                sourceComponent: Column {
+                    id: lc
+                    property real seen: app.pictureRatios[post.thumbnail] || 0
+                    readonly property real ratio: pi.hideMedia ? 0.5625 : (seen || 0.5625)
+                    Item {
+                        width: lc.width
+                        height: pi.view === "smallcard" ? width * 0.45
+                              : pi.full ? Math.min(width * lc.ratio, pi.maxPicture) : width * 0.75
+                        clip: true
+                        Rectangle { anchors.fill: parent; radius: pi.full ? 0 : Theme.paddingMedium; color: Theme.rgba(Theme.highlightBackgroundColor, 0.1) }
+                        Image {
+                            anchors.fill: parent
+                            visible: !pi.hideMedia
+                            source: !pi.hideMedia ? app.imgUrl(post.thumbnail, "full") : ""
+                            fillMode: pi.view === "smallcard" ? Image.PreserveAspectCrop : Image.PreserveAspectFit
+                            asynchronous: true
+                            onStatusChanged: if (status === Image.Ready && implicitWidth > 0) {
+                                var r = implicitHeight / implicitWidth
+                                app.pictureRatios[post.thumbnail] = r
+                                lc.seen = r
+                            }
+                        }
+                        Label {
+                            anchors.centerIn: parent
+                            visible: pi.hideMedia
+                            text: qsTr("NSFW — tap to view")
+                            color: Theme.errorColor
+                            font.pixelSize: Theme.fontSizeSmall
+                        }
+                    }
+                    // the site and the address
+                    Rectangle {
+                        width: lc.width
+                        height: siteCol.height + 2 * Theme.paddingSmall
+                        color: Theme.rgba(Theme.highlightBackgroundColor, 0.15)
+                        Icon {
+                            id: siteIcon
+                            x: Theme.paddingMedium
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Theme.iconSizeSmall; height: width
+                            source: "image://theme/icon-m-link"
+                        }
+                        Column {
+                            id: siteCol
+                            anchors { left: siteIcon.right; leftMargin: Theme.paddingMedium; right: parent.right; rightMargin: Theme.paddingMedium; verticalCenter: parent.verticalCenter }
+                            Label {
+                                width: parent.width
+                                text: pi.domain || U.hostOf(post.url)
+                                truncationMode: TruncationMode.Fade
+                                font.pixelSize: app.fs(Theme.fontSizeExtraSmall)
+                                color: Theme.highlightColor
+                            }
+                            Label {
+                                width: parent.width
+                                text: post.url
+                                truncationMode: TruncationMode.Fade
+                                font.pixelSize: app.fs(Theme.fontSizeTiny)
+                                color: Theme.secondaryColor
+                            }
+                        }
+                    }
+                }
+                MouseArea {
+                    objectName: "bigLinkArea"
+                    anchors.fill: parent
+                    onClicked: pi.hideMedia ? pi.clicked(null) : pi.openPostUrl()
+                    onPressAndHold: { app.buzz(true); pi.moreActions() }
                 }
             }
 
@@ -321,6 +410,15 @@ PaddedListItem {
                     source: pi.hideMedia ? "image://theme/icon-m-warning"
                           : pi.isVideo ? "image://theme/icon-m-play" : U.kindIcon(post.kind)
                 }
+                Rectangle {                     // a link: tapping the picture opens it
+                    objectName: "linkMark"
+                    visible: pi.webLink && !!post.thumbnail && !pi.hideMedia
+                    anchors { right: parent.right; bottom: parent.bottom; margins: Theme.paddingSmall / 2 }
+                    width: Theme.iconSizeSmall + Theme.paddingSmall; height: width
+                    radius: width / 2
+                    color: Theme.rgba("black", 0.7)
+                    Icon { anchors.centerIn: parent; width: Theme.iconSizeSmall; height: width; source: "image://theme/icon-m-link"; color: "white" }
+                }
                 Rectangle {                     // gallery: how many pictures
                     visible: pi.gallery.length > 0
                     anchors { right: parent.right; bottom: parent.bottom; margins: Theme.paddingSmall / 2 }
@@ -339,7 +437,9 @@ PaddedListItem {
                 MouseArea {
                     objectName: "thumbArea"
                     anchors.fill: parent
-                    onClicked: (pi.isImage || pi.isVideo || pi.gallery.length) ? pi.openImage() : pi.clicked(null)
+                    onClicked: (pi.isImage || pi.isVideo || pi.gallery.length) ? pi.openImage()
+                               : !post.url ? pi.clicked(null)
+                               : pi.openPostUrl()
                     onPressAndHold: if (pi.isImage) app.peek(post.url)
                     onReleased: app.unpeek()
                     onCanceled: app.unpeek()
@@ -367,17 +467,34 @@ PaddedListItem {
                     truncationMode: TruncationMode.Fade
                     font.pixelSize: app.fs(Theme.fontSizeExtraSmall)
                     color: Theme.secondaryColor
-                    text: (pi.showCommunity ? pi.communityLine : "<b>" + U.splitName(post.creator.name).name + "</b>" + app.flairHtml(post.creator, app.fs(Theme.fontSizeExtraSmall)))
+                    text: (pi.showCommunity ? pi.communityLine : pi.authorHtml)
                           + " • " + U.timeLine(post) + (pi.domain ? " • " + pi.domain : "")
                           + (post.nsfw ? " • <font color='" + Theme.errorColor + "'>NSFW</font>" : "")
                 }
-                StatLine {
-                    showScore: app.settings.showScores
-                    score: post.score; myVote: post.myVote; comments: post.comments
-                    unread: post.read ? post.unreadComments : 0
-                    saved: !!post.saved
-                    fontSize: app.fs(Theme.fontSizeExtraSmall)
-                    color: pi.voteColor
+                // score, comments, and who posted it (when the line above names the community)
+                Row {
+                    width: parent.width
+                    spacing: Theme.paddingMedium
+                    StatLine {
+                        id: listStats
+                        showScore: app.settings.showScores
+                        score: post.score; myVote: post.myVote; comments: post.comments
+                        unread: post.read ? post.unreadComments : 0
+                        saved: !!post.saved
+                        fontSize: app.fs(Theme.fontSizeExtraSmall)
+                        color: pi.voteColor
+                    }
+                    Label {
+                        objectName: "listAuthor"
+                        visible: pi.showCommunity
+                        width: parent.width - listStats.width - parent.spacing
+                        anchors.verticalCenter: listStats.verticalCenter
+                        textFormat: Text.StyledText
+                        truncationMode: TruncationMode.Fade
+                        font.pixelSize: app.fs(Theme.fontSizeExtraSmall)
+                        color: Theme.secondaryColor
+                        text: pi.authorHtml
+                    }
                 }
             }
             Separator {
@@ -421,7 +538,7 @@ PaddedListItem {
         return p
     }
 
-    // Long press: upvote / downvote / save / more (logged out: open link, more).
+    // List view's long press: upvote / downvote / save / more (logged out: open link, more).
     menu: view === "list" ? listMenu : null
     Component { id: listMenu; ContextMenu {
         id: postMenu

@@ -97,9 +97,30 @@ Page {
             ValueButton {
                 label: qsTr("Default post sort")
                 value: app.pref("defaultSort") ? U.prettySort(app.pref("defaultSort")) : qsTr("Server default")
-                description: qsTr("For this account, when its server supports it. Sorting the main feed also changes it.")
+                description: qsTr("For this account, when its server supports it; for the feeds below that have no sort of their own")
                 onClicked: page.pick(qsTr("Default post sort"), [""].concat(api.postSorts), app.pref("defaultSort"),
                                      function(v) { app.setPref("defaultSort", v) })
+            }
+            // each main feed its own sort; sorting the feed itself sets it too
+            Repeater {
+                model: api.listingTypes
+                ValueButton {
+                    objectName: "feedSort" + modelData
+                    label: qsTr("Sort for %1").arg(U.prettySort(modelData))
+                    value: app.pref("sort" + modelData) ? U.prettySort(app.pref("sort" + modelData)) : qsTr("Default")
+                    onClicked: page.pick(label, [""].concat(api.postSorts), app.pref("sort" + modelData) || "",
+                                         function(v) { app.setPref("sort" + modelData, v) },
+                                         [qsTr("Default")].concat(api.postSorts.map(U.prettySort)))
+                }
+            }
+            ValueButton {
+                objectName: "communitySort"
+                label: qsTr("Default sort for communities")
+                value: app.pref("communitySort") ? U.prettySort(app.pref("communitySort")) : qsTr("Default post sort")
+                description: qsTr("When you open a community. A sort you chose in a community itself comes first (Remember sort per community).")
+                onClicked: page.pick(qsTr("Default sort for communities"), [""].concat(api.postSorts), app.pref("communitySort"),
+                                     function(v) { app.setPref("communitySort", v) },
+                                     [qsTr("Default post sort")].concat(api.postSorts.map(U.prettySort)))
             }
             ValueButton {
                 label: qsTr("Default comment sort")
@@ -255,7 +276,7 @@ Page {
             ValueButton {
                 label: qsTr("Open web links")
                 value: s.openLinksWith === "inapp" ? qsTr("In the app") : qsTr("In the browser")
-                description: qsTr("Fediverse links follow the setting under Content")
+                description: qsTr("In the app: a private page that keeps nothing. Fediverse links follow the setting under Content")
                 onClicked: page.pick(qsTr("Open web links"), ["external", "inapp"], s.openLinksWith,
                                      function(v) { s.openLinksWith = v }, [qsTr("In the browser"), qsTr("In the app")])
             }
@@ -283,6 +304,12 @@ Page {
                 description: qsTr("A bar at the top, tap it to keep the post or comment saved")
                 checked: s.askUnsave
                 onClicked: s.askUnsave = checked
+            }
+            TextSwitch {
+                text: qsTr("Ask before opening a link")
+                description: qsTr("List view: a tap on the picture of a link post opens the link; first ask")
+                checked: s.askOpenLink
+                onClicked: s.askOpenLink = checked
             }
             TextSwitch {
                 text: qsTr("Show read items in the inbox")

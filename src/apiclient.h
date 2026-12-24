@@ -30,7 +30,7 @@ class ApiClient : public QObject
     Q_PROPERTY(QString instance READ instance NOTIFY accountChanged)
     Q_PROPERTY(QString baseUrl READ currentBaseUrl NOTIFY accountChanged)
     Q_PROPERTY(QString software READ software NOTIFY accountChanged)
-    Q_PROPERTY(QString softwareVersion READ softwareVersion NOTIFY accountChanged)
+    Q_PROPERTY(QString softwareVersion READ softwareVersion NOTIFY softwareVersionChanged)
     Q_PROPERTY(QString apiLabel READ apiLabel NOTIFY accountChanged)
     Q_PROPERTY(QString username READ username NOTIFY accountChanged)
     Q_PROPERTY(bool loggedIn READ loggedIn NOTIFY accountChanged)
@@ -152,12 +152,13 @@ public:
     Q_INVOKABLE void getPersonContent(const QString &nameOrId, const QString &page, bool saved, const QJSValue &cb);
     Q_INVOKABLE void blockPerson(int personId, bool block, const QJSValue &cb);
 
-    // ---- inbox ----  kind: "reply" | "mention" | "message"
+    // ---- inbox ----  kind: "reply" | "mention" | "message" | "activity" (PieFed)
     Q_INVOKABLE void getInbox(const QString &kind, const QString &page, bool unreadOnly, const QJSValue &cb);
     Q_INVOKABLE void markInboxRead(const QString &kind, int id, bool read, const QJSValue &cb);
     Q_INVOKABLE void markAllRead(const QJSValue &cb);
 
-    // ---- PieFed extras (Backend::pfAction). cb(err, result): result is the JSON
+    // ---- extras by name (Backend::pfAction: PieFed's, plus Lemmy's mod / admin requests
+    // and vote lists). cb(err, result): result is the JSON
     // answer, plus "post"/"comment" normalised when it holds a post_view/comment_view.
     // "not_supported" when the server software or this server's version lacks it.
     Q_INVOKABLE void pf(const QString &action, const QVariantMap &args, const QJSValue &cb);
@@ -177,7 +178,7 @@ public:
     static bool notifyCheckDue();
     static QString backgroundMarker();
 
-    // ---- moderation / admin ----  kind: "post" | "comment"
+    // ---- moderation / admin ----  kind: "post" | "comment" (reports also "message")
     // expiresDays: 0 = permanent. Purge kind adds "person" | "community".
     Q_INVOKABLE void getReports(const QString &kind, const QString &page, bool unresolvedOnly, int communityId, const QJSValue &cb);
     Q_INVOKABLE void resolveReport(const QString &kind, int reportId, bool resolved, const QJSValue &cb);
@@ -213,7 +214,6 @@ public:
     Q_INVOKABLE void resolveObject(const QString &q, const QJSValue &cb);
     Q_INVOKABLE void uploadImage(const QString &filePath, const QJSValue &cb);
     Q_INVOKABLE void saveImage(const QString &url, const QJSValue &cb);
-    Q_INVOKABLE QString instanceOf(const QString &url) const;
 
     // Per-account local state (favorites, recent communities, …) in QSettings.
     Q_INVOKABLE QVariant accountValue(const QString &key, const QVariant &fallback = QVariant()) const;
@@ -226,6 +226,7 @@ public:
     static QString baseUrl(const QString &instance);
 
 signals:
+    void softwareVersionChanged();        // the server reported a newer version than at login
     void accountChanged();
     void accountsChanged();
     void siteChanged();

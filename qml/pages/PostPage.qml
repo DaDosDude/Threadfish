@@ -500,6 +500,27 @@ Page {
                 opacity: !!p && p.nsfw && app.settings.blurNsfw && !bare ? 0.05 : 1
             }
 
+            // a link's picture, large (tap: the link)
+            MouseArea {
+                id: bigLink
+                objectName: "postBigLink"
+                readonly property bool shown: !!p && !!p.url && !p.gallery && !U.isImagePost(p) && !app.isVideoPost(p)
+                                              && !!p.thumbnail && app.settings.showThumbnails && !(p.nsfw && app.settings.blurNsfw)
+                visible: shown
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                height: shown ? Math.min(width * (bigPic.implicitWidth > 0 ? bigPic.implicitHeight / bigPic.implicitWidth : 0.5625),
+                                         Math.max(page.width, page.height) * 0.7) : 0
+                onClicked: app.openLink(p.url)
+                Image {
+                    id: bigPic
+                    anchors.fill: parent
+                    source: bigLink.shown ? app.imgUrl(p.thumbnail, "full") : ""
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                }
+            }
+
             BackgroundItem {
                 visible: !!p && !!p.url && !p.gallery && !U.isImagePost(p)
                 height: Theme.itemSizeMedium
@@ -507,7 +528,7 @@ Page {
                 onClicked: app.openLink(p.url)
                 Image {
                     id: linkThumb
-                    readonly property bool shown: !!p && !!p.thumbnail
+                    readonly property bool shown: !!p && !!p.thumbnail && !bigLink.shown
                     visible: shown
                     x: Theme.horizontalPageMargin
                     anchors.verticalCenter: parent.verticalCenter
@@ -576,23 +597,35 @@ Page {
                 }
             }
 
-            Column {
+            // Cross-posts: one line. One: tap opens it; more: tap to pick one.
+            BackgroundItem {
+                objectName: "crossPosts"
                 visible: page.crossPosts.length > 0
                 width: parent.width
-                SectionHeader { text: qsTr("Cross-posted to") }
-                Repeater {
-                    model: page.crossPosts
-                    delegate: BackgroundItem {
-                        height: Theme.itemSizeExtraSmall
-                        onClicked: app.openPost(modelData)
-                        Label {
-                            x: Theme.horizontalPageMargin
-                            width: parent.width - 2 * x
-                            anchors.verticalCenter: parent.verticalCenter
-                            truncationMode: TruncationMode.Fade
-                            font.pixelSize: Theme.fontSizeSmall
-                            text: modelData.community.qualifiedName + " · " + qsTr("%n comment(s)", "", modelData.comments)
-                        }
+                height: Theme.itemSizeExtraSmall
+                onClicked: {
+                    var cp = page.crossPosts
+                    if (cp.length === 1) { app.openPost(cp[0]); return }
+                    var keys = [], labels = []
+                    for (var i = 0; i < cp.length; i++) {
+                        keys.push("" + i)
+                        labels.push(cp[i].community.qualifiedName + " · " + qsTr("%n comment(s)", "", cp[i].comments))
+                    }
+                    var p = pageStack.push(Qt.resolvedUrl("SelectionPage.qml"), { title: qsTr("Cross-posted to"), options: keys, labels: labels, current: "" })
+                    p.selected.connect(function(k) { app.openPost(cp[parseInt(k, 10)]) })
+                }
+                Label {
+                    x: Theme.horizontalPageMargin
+                    width: parent.width - 2 * x
+                    anchors.verticalCenter: parent.verticalCenter
+                    truncationMode: TruncationMode.Fade
+                    font.pixelSize: Theme.fontSizeSmall
+                    color: parent.highlighted ? Theme.highlightColor : Theme.secondaryHighlightColor
+                    text: {
+                        var cp = page.crossPosts, names = []
+                        for (var i = 0; i < cp.length; i++) names.push(app.who(cp[i].community))
+                        return cp.length === 1 ? qsTr("Also in %1 · %n comment(s)", "", cp[0].comments).arg(names[0])
+                                               : qsTr("Also in %1").arg(names.join(", "))
                     }
                 }
             }

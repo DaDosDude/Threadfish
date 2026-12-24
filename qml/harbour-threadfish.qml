@@ -42,6 +42,7 @@ ApplicationWindow {
         property bool notifyClosed: false       // opt-in: a timer checks while the app is closed
         property string defaultListing: ""      // "" = Subscribed when logged in, else All
         property string defaultSort: ""         // "" = backend default
+        property string communitySort: ""       // communities, topics, feeds; "" = the default post sort
         property string defaultCommentSort: ""
         property bool openLinksInApp: true      // route fediverse links in-app
         // Sync-style layout
@@ -68,6 +69,7 @@ ApplicationWindow {
         property bool haptics: true
         property bool upvoteOnSave: false
         property bool askUnsave: true            // a moment to undo before something leaves Saved
+        property bool askOpenLink: true          // List: "Open the link?" before a tap on a link's picture opens it
         property bool commentHint: false         // told once that a long press hides a comment
         property bool drawerSubsOpen: false     // sidebar: subscription list expanded
         property bool hideMicroblogs: true      // PieFed: Mastodon-style posts in the local "microblogs" community
@@ -95,7 +97,7 @@ ApplicationWindow {
     // ---- per-account view and sort ----
     // Post view, default feed, post sort and comment sort belong to the account;
     // without its own choice an account uses the general setting.
-    readonly property var perAccountKeys: ["postView", "defaultListing", "defaultSort", "defaultCommentSort"]
+    readonly property var perAccountKeys: ["postView", "defaultListing", "defaultSort", "communitySort", "defaultCommentSort"]
     function pref(key) {
         localRev; api.currentAccount
         var v = api.ready ? api.accountValue("pref/" + key) : undefined
@@ -142,8 +144,6 @@ ApplicationWindow {
         localRev++
     }
 
-    // ---- shared post / comment actions (swipe, buttons, menus) ----
-    // changed(): re-render; removed(): drop from the list.
     // ---- PieFed: "tell me about new activity" on a post, comment, community or user
     function canNotify(kind) { return api.pfRev >= 0 && api.loggedIn && api.pfAvailable(kind + "_subscribe") }
     function notifyLabel(kind, o) {
@@ -200,14 +200,16 @@ ApplicationWindow {
             sections[keys.length] = qsTr("Moderator")
             add("modRemove", post.removed ? qsTr("Restore post") : qsTr("Remove post"))
             add("modLock", post.locked ? qsTr("Unlock comments") : qsTr("Lock comments"))
-            add("modPin", post.featured ? qsTr("Unpin") : qsTr("Pin in community"))
+            add("modPin", post.featuredCommunity ? qsTr("Unpin from community") : qsTr("Pin in community"))
             if (api.pfAvailable("post_nsfw")) add("modNsfw", post.nsfw ? qsTr("Not NSFW") : qsTr("Mark as NSFW"))
             if (api.pfAvailable("post_votes")) add("modVotes", qsTr("See who voted"))
             add("modReports", qsTr("Reports in %1").arg(post.community.name))
-            if (!mine) add("banCommunity", qsTr("Ban %1 from community").arg(who))
+            if (!mine && app.canBanIn(post.community))
+                add("banCommunity", post.creatorBannedFromCommunity ? qsTr("Unban %1 from community").arg(who) : qsTr("Ban %1 from community").arg(who))
         }
         if (api.isAdmin) {
             var at = keys.length
+            if (api.pfAvailable("post_feature_local")) add("pinLocal", post.featuredLocal ? qsTr("Unpin from instance") : qsTr("Pin to instance"))
             if (!mine) add("banSite", post.creator.banned ? qsTr("Unban %1 from instance").arg(who) : qsTr("Ban %1 from instance").arg(who))
             if (api.modCaps.purge) add("purgePost", qsTr("Purge post"))
             if (api.modCaps.purge && !mine) add("purgeUser", qsTr("Purge user %1").arg(who))
@@ -252,6 +254,9 @@ ApplicationWindow {
         if (want || !settings.askUnsave) go()
         else Remorse.popupAction(pageStack.currentPage, qsTr("Removing from saved"), go)
     }
+    // ---- shared post / comment actions (buttons, menus) ----
+    // changed(): re-render; removed(): drop from the list.
+    // Optimistic: the UI changes at once and rolls back if the server says no.
     function postAction(post, action, changed, removed) {
         if (action === "upvote" || action === "downvote" || action === "save") buzz(false)
         switch (action) {
@@ -265,7 +270,6 @@ ApplicationWindow {
                 if (err) { post.score = U.rescore(post.score, nv, old); post.myVote = old; fail(err); if (changed) changed() }
             })
             break
-        // Optimistic: the UI changes at once and rolls back if the server says no.
         case "save":
             setSaved(post, "post", changed, removed)
             break
@@ -323,8 +327,16 @@ ApplicationWindow {
             setPostFlag(post, "locked", lock, lock ? qsTr("Locked") : qsTr("Unlocked"), changed, function(cb) { api.lockPost(post.id, lock, "", cb) })
             break
         case "modPin":
-            var pin = !post.featured
-            setPostFlag(post, "featured", pin, pin ? qsTr("Pinned") : qsTr("Unpinned"), changed, function(cb) { api.featurePost(post.id, pin, cb) })
+            var pin = !post.featuredCommunity
+            setPostFlag(post, "featuredCommunity", pin, pin ? qsTr("Pinned") : qsTr("Unpinned"), function() {
+                post.featured = post.featuredCommunity || post.featuredLocal; if (changed) changed()
+            }, function(cb) { api.featurePost(post.id, pin, cb) })
+            break
+        case "pinLocal":
+            var pinL = !post.featuredLocal
+            setPostFlag(post, "featuredLocal", pinL, pinL ? qsTr("Pinned to the instance") : qsTr("Unpinned from the instance"), function() {
+                post.featured = post.featuredCommunity || post.featuredLocal; if (changed) changed()
+            }, function(cb) { api.pf("post_feature_local", { post_id: post.id, featured: pinL }, cb) })
             break
         case "modNsfw":
             var nsfw = !post.nsfw
@@ -338,10 +350,12 @@ ApplicationWindow {
             pageStack.push(Qt.resolvedUrl("pages/ReportsPage.qml"), { communityId: post.community.id, communityName: post.community.qualifiedName })
             break
         case "banCommunity":
-            banUser(post.creator, post.community, "community", true)
+            banUser(post.creator, post.community, "community", !post.creatorBannedFromCommunity,
+                    function(banned) { post.creatorBannedFromCommunity = banned; if (changed) changed() })
             break
         case "banSite":
-            banUser(post.creator, null, "site", !post.creator.banned)
+            banUser(post.creator, null, "site", !post.creator.banned,
+                    function(banned) { post.creator.banned = banned; if (changed) changed() })
             break
         case "purgePost":
             purge("post", post.id, qsTr("post"), removed)
@@ -455,7 +469,16 @@ ApplicationWindow {
     // The site is only contacted from here, only when the user allowed it: after a
     // tap, or for the slide on screen in Slides. Otherwise the page opens like any
     // web link.
-    function isHostedVideo(url) { return MediaHosts.supported(url) }
+    function isHostedVideo(url) { return MediaHosts.surely(url) }
+    // a page that may hold a video (a Mastodon post): look, then play it or open the page
+    function mayHoldVideo(url) { return settings.thirdPartyVideos && MediaHosts.supported(url) && !MediaHosts.surely(url) }
+    function openMaybeVideo(url, title) {
+        notify(qsTr("Looking up…"))
+        resolveHosted(url, function(err, video) {
+            if (err || !video) openWeb(url)
+            else openVideo(video, title || "", url)
+        })
+    }
     function hostedVideoName(url) { return MediaHosts.hostName(url) }
     function isVideoPost(p) { return !!p && (!!p.videoUrl || (!!p.url && isHostedVideo(p.url))) }
     function playPost(p) {
@@ -527,6 +550,27 @@ ApplicationWindow {
     function postViewName(v) {
         return ({ smallcard: qsTr("Small card"), card: qsTr("Medium card"), cardfull: qsTr("Full card"), list: qsTr("List"), slides: qsTr("Slides") })[v] || v
     }
+    // PieFed: subscribe to a feed, or be notified of new posts in a topic (what PieFed
+    // offers for topics). done() after the server agreed; g is changed in place.
+    function groupLabel(kind, g) {
+        return kind === "feed" ? (g.subscribed ? qsTr("Unsubscribe") : qsTr("Subscribe"))
+                               : (g.activityAlert ? qsTr("Stop notifying me") : qsTr("Notify me of new posts"))
+    }
+    function toggleGroup(kind, g, done) {
+        var feed = kind === "feed", want = feed ? !g.subscribed : !g.activityAlert
+        var args = { subscribe: want }
+        args[feed ? "feed_id" : "topic_id"] = g.id
+        api.pf(feed ? "feed_subscribe" : "topic_subscribe", args, function(err) {
+            if (err) { fail(err); return }
+            if (feed) g.subscribed = want; else g.activityAlert = want
+            notify(feed ? (want ? qsTr("Subscribed to %1").arg(g.name) : qsTr("Unsubscribed from %1").arg(g.name))
+                        : (want ? qsTr("You'll be notified of new posts in %1").arg(g.name) : qsTr("No more notifications for %1").arg(g.name)))
+            if (feed) api.refreshSite()
+            if (done) done()
+        })
+    }
+    // Names of people by id, looked up once (who made a PieFed feed).
+    property var personNames: ({})
     // Heights of pictures whose size the server didn't tell, once seen.
     property var pictureRatios: ({})
     function postHidden(p) {
@@ -548,6 +592,14 @@ ApplicationWindow {
     }
     function buzz(strong) { if (hapticsLoader.item) hapticsLoader.item.play(!!strong) }
 
+    // Where an ordinary web link goes: "inapp" (the in-app page), "browser", or "" (it is
+    // something else: a picture, a video, a fediverse link that opens in Threadfish).
+    function webLinkTarget(url) {
+        var l = U.parseLink(url)
+        if (l.type === "image" || U.isVideo(url) || (settings.thirdPartyVideos && isHostedVideo(url)) || mayHoldVideo(url)) return ""
+        if (settings.openLinksInApp && api.ready && l.type !== "external") return ""
+        return settings.openLinksWith === "inapp" && /^https?:/i.test(url) ? "inapp" : "browser"
+    }
     // Route a tapped link: images to the viewer, fediverse objects in-app
     // (directly on this instance, via resolve_object elsewhere).
     function openLink(url) {
@@ -555,6 +607,7 @@ ApplicationWindow {
         if (l.type === "image") { openImage(url); return }
         if (U.isVideo(url)) { openVideo(url); return }
         if (settings.thirdPartyVideos && isHostedVideo(url)) { openHostedVideo(url); return }
+        if (mayHoldVideo(url)) { openMaybeVideo(url); return }
         if (!settings.openLinksInApp || !api.ready || l.type === "external") { openWeb(url); return }
         var local = l.host === "" || l.host === U.hostOf(api.baseUrl)
         if (l.type === "community") { openCommunity(l.name); return }
@@ -583,11 +636,13 @@ ApplicationWindow {
                                { title: title, label: label, required: required })
         d.accepted.connect(function() { cb(d.value) })
     }
-    // scope: "community" | "site"
+    // PieFed bans only from communities on its own instance
+    function canBanIn(community) { return !api.modCaps.localCommunityBanOnly || !community || community.local !== false }
+    // scope: "community" | "site"; done(banned) afterwards
     function banUser(person, community, scope, ban, done) {
         var d = pageStack.push(Qt.resolvedUrl("pages/BanDialog.qml"),
                                { person: person, community: community || null, scope: scope, ban: ban })
-        if (done) d.done.connect(done)
+        if (done) d.banDone.connect(function() { done(ban) })
     }
     // kind: post | comment | person | community. Purge deletes from the database.
     function purge(kind, id, what, done) {
@@ -607,11 +662,11 @@ ApplicationWindow {
     }
     // Settings backup: every ConfigurationGroup value except bookkeeping.
     readonly property var settingKeys: ["showNsfw", "blurNsfw", "markReadOnOpen", "hideRead", "showThumbnails", "compactPosts",
-        "showScores", "notifications", "notifyClosed", "pollMinutes", "defaultListing", "defaultSort", "defaultCommentSort", "openLinksInApp",
+        "showScores", "notifications", "notifyClosed", "pollMinutes", "defaultListing", "defaultSort", "communitySort", "defaultCommentSort", "openLinksInApp",
         "postView", "inboxShowRead", "solidBackground", "markReadOnScroll", "showUpvotePercent", "commentNavButton", "fontScale",
         "filterKeywords", "filterCommunities", "imageQuality", "autoplaySlides", "muteVideos", "loopVideos", "thirdPartyVideos", "colorEmoji",
         "hideBots", "collapseReplies", "showAvatars", "showInstanceNames", "filterCommentKeywords", "rememberCommunitySort",
-        "openLinksWith", "confirmDiscard", "haptics", "upvoteOnSave", "askUnsave", "hideMicroblogs"]
+        "openLinksWith", "confirmDiscard", "haptics", "upvoteOnSave", "askUnsave", "askOpenLink", "hideMicroblogs"]
     function exportableSettings() {
         var out = {}
         for (var i = 0; i < settingKeys.length; i++) out[settingKeys[i]] = settingsGroup[settingKeys[i]]
@@ -691,6 +746,19 @@ ApplicationWindow {
             pageStack.push(Qt.resolvedUrl("pages/ModToolsPage.qml"), {}, PageStackAction.Immediate)
         else
             pageStack.push(Qt.resolvedUrl("pages/InboxPage.qml"), { kind: target.split(":")[1] || "reply" }, PageStackAction.Immediate)
+    }
+    // A link's picture in List view: open the link, after a question (setting).
+    function openPostLink(url) {
+        if (settings.askOpenLink) pageStack.push(Qt.resolvedUrl("pages/OpenLinkDialog.qml"), { url: url })
+        else openLink(url)
+    }
+    // Opens a link once the page stack is still (after a dialog closed).
+    property string _linkSoon: ""
+    function openLinkSoon(url) { _linkSoon = url; linkSoon.start() }
+    Timer {
+        id: linkSoon
+        interval: 50; repeat: true
+        onTriggered: if (!pageStack.busy) { stop(); var u = app._linkSoon; app._linkSoon = ""; if (u) app.openLink(u) }
     }
     Timer {
         id: openSoon

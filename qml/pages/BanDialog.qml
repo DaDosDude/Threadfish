@@ -9,7 +9,7 @@ Dialog {
     property var community: null        // canonical Community, for scope "community"
     property string scope: "community"  // community | site
     property bool ban: true
-    signal done()
+    signal banDone()                    // not "done": Silica's Dialog has that one (page then fails to load)
 
     readonly property var caps: api.modCaps
     readonly property bool showExpiry: ban && (scope === "community" || caps.siteBanExpiry)
@@ -28,7 +28,7 @@ Dialog {
         var cb = function(err) {
             if (err) { app.fail(err); return }
             app.notify(ban ? qsTr("%1 banned").arg(person.name) : qsTr("%1 unbanned").arg(person.name))
-            dialog.done()
+            dialog.banDone()
         }
         if (scope === "site")
             api.banFromSite(person.id, ban, removeSwitch.checked, reason, d, cb)
@@ -62,6 +62,7 @@ Dialog {
             Item { width: 1; height: Theme.paddingLarge }
             TextField {
                 id: reasonField
+                objectName: "banReason"
                 width: parent.width
                 label: dialog.reasonRequired ? qsTr("Reason (required, shown in the mod log)") : qsTr("Reason (mod log)")
                 placeholderText: qsTr("Reason")

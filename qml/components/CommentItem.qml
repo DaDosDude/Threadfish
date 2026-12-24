@@ -119,6 +119,7 @@ PaddedListItem {
             plain: (cmt.fresh ? qsTr("new") + " · " : "") + app.whoFlair(comment.creator)
                   + (comment.creatorId === cmt.opId && cmt.opId ? " · OP" : "")
                   + (comment.creatorIsMod ? " · mod" : "") + (comment.creatorIsAdmin ? " · admin" : "")
+                  + ((cmt.notifyRev, comment.distinguished) ? " · " + qsTr("speaking as moderator") : "")
                   + (comment.creator.bot ? " · bot" : "")
                   + " · " + U.ago(comment.publishedMs) + (comment.updatedMs ? " ✎" : "")
                   + (app.settings.showScores ? " · " + comment.score : "")
@@ -254,7 +255,11 @@ PaddedListItem {
             add("remove", comment.removed ? qsTr("Restore comment") : qsTr("Remove comment"))
             if (api.pfAvailable("comment_lock")) add("lock", comment.locked ? qsTr("Allow replies again") : qsTr("Lock replies"))
             if (api.pfAvailable("comment_votes")) add("votes", qsTr("See who voted"))
-            if (!mine) add("banCommunity", qsTr("Ban %1 from community").arg(who))
+            // only on your own comment, as a moderator (both servers' rule)
+            if (mine && !gone && api.pfAvailable("comment_distinguish"))
+                add("distinguish", comment.distinguished ? qsTr("Unmark as moderator comment") : qsTr("Mark as moderator comment"))
+            if (!mine && app.canBanIn(comment.community))
+                add("banCommunity", comment.creatorBannedFromCommunity ? qsTr("Unban %1 from community").arg(who) : qsTr("Ban %1 from community").arg(who))
         }
         if (api.isAdmin) {
             var at = keys.length
@@ -290,9 +295,19 @@ PaddedListItem {
                 if (cmt) cmt.notifyRev++
             })
         }
+        else if (k === "distinguish") {
+            var dist = !c.distinguished
+            api.pf("comment_distinguish", { comment_id: c.id, distinguished: dist }, function(err) {
+                if (err) { app.fail(err); return }
+                c.distinguished = dist
+                app.notify(dist ? qsTr("Marked as moderator comment") : qsTr("No longer a moderator comment"))
+                if (cmt) cmt.notifyRev++
+            })
+        }
         else if (k === "votes") pageStack.push(Qt.resolvedUrl("../pages/VotesPage.qml"), { commentId: c.id })
-        else if (k === "banCommunity") app.banUser(c.creator, c.community, "community", true)
-        else if (k === "banSite") app.banUser(c.creator, null, "site", !c.creator.banned)
+        else if (k === "banCommunity") app.banUser(c.creator, c.community, "community", !c.creatorBannedFromCommunity,
+                                                   function(b) { c.creatorBannedFromCommunity = b; cmt.notifyRev++ })
+        else if (k === "banSite") app.banUser(c.creator, null, "site", !c.creator.banned, function(b) { c.creator.banned = b; cmt.notifyRev++ })
         else if (k === "purge") app.purge("comment", c.id, qsTr("comment"))
         else if (k === "purgeUser") app.purge("person", c.creator.id, c.creator.name)
     }

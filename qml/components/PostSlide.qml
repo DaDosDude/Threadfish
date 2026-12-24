@@ -44,9 +44,12 @@ Item {
     Rectangle { anchors.fill: parent; color: "black" }
 
     // media / text
+    // a fitted picture stays below the camera cutout (upright); a cropped one is background
+    readonly property real cutout: (slide.width <= slide.height && typeof Screen !== "undefined" && Screen.topCutout) ? Screen.topCutout.height : 0
     MediaImage {
         id: mediaImg
         anchors.fill: parent
+        anchors.topMargin: slide.isImage || slide.isVideo ? slide.cutout : 0
         readonly property bool shown: !!slide.media && !slide.hideMedia
         visible: shown
         source: shown && slide.wasCurrent ? app.imgUrl(slide.media, "full") : ""
@@ -118,7 +121,7 @@ Item {
 
     // above the tap area, so it gets the sideways swipes
     Loader {
-        anchors { fill: parent; topMargin: Theme.itemSizeMedium; bottomMargin: Theme.itemSizeLarge }
+        anchors { fill: parent; topMargin: Math.max(Theme.itemSizeMedium, slide.cutout); bottomMargin: Theme.itemSizeLarge }
         active: slide.gallery.length > 0 && slide.wasCurrent
         sourceComponent: GalleryView {
             images: slide.gallery

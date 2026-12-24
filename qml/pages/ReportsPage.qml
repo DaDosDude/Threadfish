@@ -4,12 +4,13 @@ import "../components"
 import "../components/Utils.js" as U
 
 // Report queue: post and comment reports for the communities you moderate
-// (all of them for admins), optionally limited to one community.
+// (all of them for admins), optionally limited to one community; admins also
+// see reports on private messages.
 Page {
     id: page
     property int communityId: 0
     property string communityName: ""
-    property string kind: "post"          // post | comment
+    property string kind: "post"          // post | comment | message (private messages: admins)
     property bool unresolvedOnly: true
     property var items: []
     property string nextPage: ""
@@ -67,7 +68,8 @@ Page {
         })
     }
     function open(rep) {
-        if (rep.kind === "comment") app.openComment(rep.comment)
+        if (rep.kind === "message") app.openPerson(rep.author)
+        else if (rep.kind === "comment") app.openComment(rep.comment)
         else app.openPost(rep.post)
     }
 
@@ -87,6 +89,7 @@ Page {
                 spacing: Theme.paddingMedium
                 Repeater {
                     model: [["post", qsTr("Posts")], ["comment", qsTr("Comments")]]
+                           .concat(api.isAdmin && !page.communityId ? [["message", qsTr("Messages")]] : [])
                     delegate: BackgroundItem {
                         width: kl.width + 2 * Theme.paddingMedium
                         height: Theme.itemSizeExtraSmall
@@ -171,8 +174,9 @@ Page {
                     font.pixelSize: Theme.fontSizeSmall
                     color: Theme.secondaryColor
                     visible: text.length > 0
-                    plain: !row.ok ? "" : markdown.plain(row.rep.kind === "comment" ? (row.rep.comment.body || row.rep.originalText)
-                                                                                   : (row.rep.post.body || ""), 300)
+                    plain: !row.ok ? "" : markdown.plain(row.rep.kind === "message" ? row.rep.originalText
+                                                       : row.rep.kind === "comment" ? (row.rep.comment.body || row.rep.originalText)
+                                                                                    : (row.rep.post.body || ""), 300)
                 }
                 Label {
                     width: parent.width
@@ -188,9 +192,9 @@ Page {
                     Label {
                         font.pixelSize: Theme.fontSizeExtraSmall
                         color: Theme.secondaryColor
-                        text: row.ok ? qsTr("by %1 in %2").arg(row.rep.author.qualifiedName || row.rep.author.name)
-                                                           .arg(row.rep.community ? row.rep.community.qualifiedName || row.rep.community.name : "")
-                                     : ""
+                        text: !row.ok ? "" : row.rep.kind === "message" ? qsTr("message from %1").arg(row.rep.author.qualifiedName || row.rep.author.name)
+                                     : qsTr("by %1 in %2").arg(row.rep.author.qualifiedName || row.rep.author.name)
+                                                         .arg(row.rep.community ? row.rep.community.qualifiedName || row.rep.community.name : "")
                     }
                     Tag { visible: row.ok && row.rep.resolved; text: qsTr("resolved") }
                     Tag { visible: !!row.target && row.target.removed; text: qsTr("removed"); warning: true }
@@ -204,10 +208,12 @@ Page {
                     onClicked: page.resolve(row.rep, !row.rep.resolved)
                 }
                 MenuItem {
+                    visible: !!row.target
                     text: row.target && row.target.removed ? qsTr("Restore content") : qsTr("Remove content")
                     onClicked: page.removeContent(row.rep)
                 }
                 MenuItem {
+                    visible: row.ok && !!row.rep.community
                     text: qsTr("Ban %1 from community").arg(row.ok ? row.rep.author.name : "")
                     onClicked: app.banUser(row.rep.author, row.rep.community, "community", true)
                 }
@@ -217,7 +223,7 @@ Page {
                     onClicked: app.banUser(row.rep.author, null, "site", true)
                 }
                 MenuItem {
-                    visible: api.isAdmin && !!api.modCaps.purge
+                    visible: api.isAdmin && !!api.modCaps.purge && !!row.target
                     text: row.ok && row.rep.kind === "comment" ? qsTr("Purge comment") : qsTr("Purge post")
                     onClicked: {
                         var rep = row.rep

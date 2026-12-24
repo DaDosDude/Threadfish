@@ -123,11 +123,6 @@ QVariant ApiClient::cacheGet(const QString &key) const
     return QJsonDocument::fromJson(f.readAll()).toVariant();
 }
 
-QString ApiClient::instanceOf(const QString &url) const
-{
-    return QUrl(url).host().toLower();
-}
-
 // ---------------------------------------------------------------------------
 // Networking
 // ---------------------------------------------------------------------------
@@ -268,7 +263,8 @@ void ApiClient::run(const ApiCall &call, const QJSValue &cb, const BeConverter &
 }
 
 // ---------------------------------------------------------------------------
-// PieFed extras: one call for all of them, safe on older servers and on Lemmy.
+// Extras by name (Backend::pfAction): PieFed's, and the moderator / admin requests and vote
+// lists Lemmy has too. One call for all of them, safe on servers without one.
 // ---------------------------------------------------------------------------
 bool ApiClient::pfAvailable(const QString &action) const
 {
@@ -307,12 +303,18 @@ void ApiClient::pf(const QString &action, const QVariantMap &args, const QJSValu
             out.insert(QStringLiteral("post"), ctx.be->normPost(r.value(QLatin1String("post_view")).toObject()));
         if (r.value(QLatin1String("comment_view")).isObject())
             out.insert(QStringLiteral("comment"), ctx.be->normComment(r.value(QLatin1String("comment_view")).toObject()));
-        const QJsonValue likes = r.contains(QLatin1String("post_likes")) ? r.value(QLatin1String("post_likes")) : r.value(QLatin1String("comment_likes"));
+        // who voted: PieFed and Lemmy 0.19 {post_likes|comment_likes: [{creator, score}]},
+        // Lemmy 1.0 {items: [{creator, is_upvote}], next_page}
+        const QJsonValue likes = r.contains(QLatin1String("post_likes")) ? r.value(QLatin1String("post_likes"))
+                               : r.contains(QLatin1String("comment_likes")) ? r.value(QLatin1String("comment_likes"))
+                               : action.endsWith(QLatin1String("_votes")) ? r.value(QLatin1String("items")) : QJsonValue();
         if (likes.isArray()) {
             QVariantList votes;
             for (const QJsonValue &v : likes.toArray()) {
                 QVariantMap vote;
-                vote.insert(QStringLiteral("score"), v.toObject().value(QLatin1String("score")).toInt());
+                const QJsonObject o = v.toObject();
+                vote.insert(QStringLiteral("score"), o.contains(QLatin1String("is_upvote"))
+                            ? (o.value(QLatin1String("is_upvote")).toBool() ? 1 : -1) : o.value(QLatin1String("score")).toInt());
                 vote.insert(QStringLiteral("person"), ctx.be->normPerson(v.toObject().value(QLatin1String("creator")).toObject()));
                 votes.append(vote);
             }
@@ -676,6 +678,18 @@ void ApiClient::refreshSite()
                 if (myPersonId() > 0)
                     keepAvatar(accountKeyOf(m_account), m_site.value(QStringLiteral("avatar")).toString());
                 setAccountValue(QStringLiteral("role"), isAdmin() ? QStringLiteral("admin") : isModerator() ? QStringLiteral("mod") : QString());
+            }
+            // The server may have been updated since the login: keep its version current (shown
+            // in Settings). Only a real version number: it also picks the API engine at the next start.
+            const QString ver = m_site.value(QStringLiteral("version")).toString();
+            if (QRegExp(QStringLiteral("^\\d+\\.\\d+")).indexIn(ver) == 0 && m_current >= 0 && m_current < m_accounts.size()
+                    && ver != softwareVersion()) {
+                QVariantMap a = m_accounts.at(m_current).toMap();
+                a.insert(QStringLiteral("version"), ver);
+                m_accounts[m_current] = a;
+                m_account.insert(QStringLiteral("version"), ver);
+                saveAccounts();
+                emit softwareVersionChanged();      // not accountChanged: that reloads every page
             }
             emit siteChanged();
             // Unread counts (and mod counts, which need the site) for this account.

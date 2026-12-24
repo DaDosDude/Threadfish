@@ -21,6 +21,8 @@ Page {
         if (li) add("profile", qsTr("Profile"), "image://theme/icon-m-person")
         if (li) add("saved", qsTr("Saved"), "image://theme/icon-m-favorite")
         add("explore", qsTr("Explore communities"), "image://theme/icon-m-region")
+        if (api.software === "piefed") add("topics", qsTr("Topics"), "image://theme/icon-m-levels")
+        if (api.software === "piefed") add("feeds", qsTr("Feeds"), "image://theme/icon-m-note")
         if (li && api.isModerator)
             add("moderation", qsTr("Moderation"), "image://theme/icon-m-remote-security",
                 (api.unreadDetail.reports || 0) + (api.unreadDetail.registrations || 0))

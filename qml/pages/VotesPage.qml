@@ -2,13 +2,13 @@ import QtQuick 2.0
 import Sailfish.Silica 1.0
 import "../components"
 
-// Who voted on a post or comment (PieFed, for moderators and admins).
+// Who voted on a post or comment (moderators and admins; PieFed and Lemmy).
 Page {
     id: page
     property int postId: 0              // one of the two
     property int commentId: 0
     property var items: []
-    property int nextPage: 1
+    property var nextPage: 1           // PieFed and Lemmy 0.19: a number; Lemmy 1.0: a cursor. 0: no more
     property bool loading: false
     property string failure: ""
 
@@ -20,8 +20,11 @@ Page {
         api.pf(postId ? "post_votes" : "comment_votes", args, function(err, r) {
             loading = false
             if (err) { failure = app.errorText(err); nextPage = 0; return }
-            items = items.concat(r.votes || [])
-            nextPage = r.next_page ? parseInt(r.next_page, 10) : 0
+            var got = r.votes || []
+            items = items.concat(got)
+            // Lemmy 0.19 doesn't say whether there is more: a full page means maybe
+            if (r.next_page !== undefined) nextPage = r.next_page || 0
+            else nextPage = got.length >= 50 ? nextPage + 1 : 0
         })
     }
     Component.onCompleted: loadMore()

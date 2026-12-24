@@ -1,7 +1,7 @@
 %{!?_userunitdir: %global _userunitdir /usr/lib/systemd/user}
 Name:       harbour-threadfish
 Summary:    Lemmy and PieFed client
-Version:    0.8.10
+Version:    0.8.11
 Release:    1
 License:    GPLv3
 URL:        https://github.com/DaDosDude/Threadfish

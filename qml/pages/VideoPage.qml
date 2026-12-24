@@ -86,7 +86,7 @@ Page {
     // top: title + menu actions
     Rectangle {
         anchors { left: parent.left; right: parent.right; top: parent.top }
-        height: topRow.height + 2 * Theme.paddingMedium
+        height: topRow.y + topRow.height + Theme.paddingMedium      // also below the camera cutout
         opacity: page.controlsShown ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { FadeAnimation {} }
@@ -97,7 +97,8 @@ Page {
         Row {
             id: topRow
             x: Theme.horizontalPageMargin
-            y: Theme.paddingMedium
+            // below the camera cutout when upright
+            y: Theme.paddingMedium + (page.width <= page.height && typeof Screen !== "undefined" && Screen.topCutout ? Screen.topCutout.height : 0)
             width: parent.width - 2 * x
             EmojiLabel {
                 width: parent.width - linkBtn.width - copyBtn.width

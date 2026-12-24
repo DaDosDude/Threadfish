@@ -1,9 +1,10 @@
 .pragma library
 
-// PieFed's Local feed without the microblogs. The server can't leave them out, and on a
-// small server they can fill the first hundreds of posts (retrofed.com: the first other
-// post was number 625). There the few local communities are asked one by one and their
-// posts put together in the order of the sort. Tested by tests/localfeed.js.
+// PieFed's Local feed without the microblogs. Newer PieFed leaves them out of Local itself;
+// older servers don't, and on a small one they can fill the first hundreds of posts
+// (retrofed.com: the first other post was number 625). Kept for those, and to be safe.
+// On a small server the few local communities are asked one by one and their posts
+// put together in the order of the sort. Tested by tests/localfeed.js.
 
 var MAX = 12            // more local communities than this: page through the feed instead
 var PAGE = 20

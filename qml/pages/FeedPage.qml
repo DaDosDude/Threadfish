@@ -4,7 +4,7 @@ import "../components"
 import "../components/Utils.js" as U
 import "../components/LocalFeed.js" as LocalFeed
 
-// Front page, or one community. The main feed has MenuPage attached to its
+// Front page, one community, or a PieFed topic or feed. The main feed has MenuPage attached to its
 // right (swipe left): account, destinations, feeds, communities.
 Page {
     id: page
@@ -13,16 +13,29 @@ Page {
     property var community: null
 
     readonly property bool isCommunity: communityId > 0 || communityName.length > 0
+    // PieFed: the posts of a topic or a feed (GroupsPage)
+    property int topicId: 0
+    property int feedId: 0
+    property string groupTitle: ""
+    property var group: null            // the topic or feed itself (subscribe, notifications)
+    property string groupKind: ""
+    readonly property bool isGroup: topicId > 0 || feedId > 0
+    readonly property bool isMain: !isCommunity && !isGroup
     readonly property bool slides: app.postView === "slides"
     function startListing() {
         var l = app.pref("defaultListing")
         return l && api.listingTypes.indexOf(l) >= 0 ? l : (api.loggedIn ? "Subscribed" : "All")
     }
+    // The main feed: All, Subscribed, Local… each keep their own sort (pref sortAll, …),
+    // else the default post sort (Settings).
     function startSort() {
+        var own = isCommunity || isGroup ? app.pref("communitySort") : app.pref("sort" + listingType)
+        if (own && api.postSorts.indexOf(own) >= 0) return own
         var v = app.pref("defaultSort")
         return v && api.postSorts.indexOf(v) >= 0 ? v : api.defaultPostSort
     }
     property string listingType: startListing()
+    onListingTypeChanged: if (isMain) sort = startSort()
     property string sort: startSort()
     property string nextPage: ""
     property bool loading: false
@@ -31,7 +44,6 @@ Page {
     property var items: []
     property var seen: ({})
     readonly property bool canPost: api.loggedIn && (!isCommunity || (!!community && (!community.postingRestricted || api.canModerate(community.id))))
-    function newPost() { pageStack.push(Qt.resolvedUrl("ComposePostPage.qml"), isCommunity && community ? { community: community } : {}) }
     function scrollToTop() { list.scrollToTop() }
     function chooseSort() { pick(qsTr("Sort"), api.postSorts, sort, function(v) { page.setSort(v) }) }
     function search() {
@@ -40,10 +52,10 @@ Page {
 
     // The menu page sits to the right of the main feed.
     property Item menuPage: null
-    onStatusChanged: if (status === PageStatus.Active && !isCommunity && !canNavigateForward)
+    onStatusChanged: if (status === PageStatus.Active && isMain && !canNavigateForward)
                          menuPage = pageStack.pushAttached(Qt.resolvedUrl("MenuPage.qml"), { feedPage: page })
 
-    readonly property string cacheKey: "feed:" + (isCommunity ? "c" + (communityId || communityName) : listingType) + ":" + sort
+    readonly property string cacheKey: "feed:" + (isCommunity ? "c" + (communityId || communityName) : topicId ? "t" + topicId : feedId ? "f" + feedId : listingType) + ":" + sort
 
     function reload() {
         model.clear()      // before resetting items: rows bind to items[i]
@@ -70,11 +82,11 @@ Page {
     function accept(p) {
         if (seen[p.id]) return false
         if (p.nsfw && !app.settings.showNsfw && !(isCommunity && community && community.nsfw)) return false
-        if (p.read && app.settings.hideRead && !isCommunity) return false
+        if (p.read && app.settings.hideRead && isMain) return false
         if (p.creatorBlocked || p.hidden) return false
         if (app.postHidden(p)) return false
         // PieFed files Mastodon-style posts under a local "microblogs" community.
-        // Its website leaves them out of Local; the API doesn't, so filter here.
+        // Its website and newer servers leave them out of Local; older ones don't, so filter here too.
         if (skipsMicroblogs
                 && p.community && p.community.local && p.community.name === "microblogs") return false
         if (U.filtered(p, app.settings.filterKeywords, isCommunity ? "" : app.settings.filterCommunities)) return false
@@ -99,7 +111,7 @@ Page {
     property bool showingCache: false
     property int loadGen: 0
     property int skipRun: 0
-    readonly property bool skipsMicroblogs: !isCommunity && listingType === "Local" && api.software === "piefed" && app.settings.hideMicroblogs
+    readonly property bool skipsMicroblogs: isMain && listingType === "Local" && api.software === "piefed" && app.settings.hideMicroblogs
     property bool sparse: false         // a page held few posts that aren't microblogs: get several at once
     property var localMix: null         // a small server's local communities, combined (LocalFeed.js)
     function fetchPosts(opts, cb) {
@@ -136,6 +148,8 @@ Page {
         var opts = { sort: sort, type: listingType, page: nextPage }
         if (communityId > 0) opts.communityId = communityId
         else if (communityName) opts.communityName = communityName
+        else if (topicId > 0) opts.topicId = topicId
+        else if (feedId > 0) opts.feedId = feedId
         var gen = loadGen
         fetchPosts(opts, function(err, res) {
             if (gen !== loadGen) return           // feed or sort changed meanwhile
@@ -226,6 +240,7 @@ Page {
         var opts = ["view", "refresh", "hideread"]
         var labels = [qsTr("View: %1").arg(U.prettySort(app.postView)), qsTr("Refresh"),
                       app.settings.hideRead ? qsTr("Show read posts") : qsTr("Hide read posts")]
+        if (isGroup && group && api.loggedIn) { opts.push("group"); labels.push(app.groupLabel(groupKind, group)) }
         if (isCommunity && community) {
             if (api.loggedIn) { opts.push("subscribe"); labels.push(community.subscribed !== "NotSubscribed" ? qsTr("Unsubscribe") : qsTr("Subscribe")) }
             opts.push("favorite"); labels.push(app.isFavorite(community) ? qsTr("Remove from favourites") : qsTr("Add to favourites"))
@@ -238,6 +253,7 @@ Page {
             else if (v === "refresh") reload()
             else if (v === "hideread") { app.settings.hideRead = !app.settings.hideRead; reload() }
             else if (v === "subscribe") toggleSubscribe()
+            else if (v === "group") app.toggleGroup(groupKind, group)
             else if (v === "favorite") app.toggleFavorite(community)
             else if (v === "info") pageStack.push(Qt.resolvedUrl("CommunityInfoPage.qml"), { community: community })
             else if (v === "settings") pageStack.push(Qt.resolvedUrl("SettingsPage.qml"))
@@ -258,6 +274,8 @@ Page {
 
     function goTo(dest) {
         if (dest === "explore") pageStack.push(Qt.resolvedUrl("CommunitiesPage.qml"))
+        else if (dest === "topics") pageStack.push(Qt.resolvedUrl("GroupsPage.qml"), { kind: "topic" })
+        else if (dest === "feeds") pageStack.push(Qt.resolvedUrl("GroupsPage.qml"), { kind: "feed" })
         else if (dest === "inbox") pageStack.push(Qt.resolvedUrl("InboxPage.qml"))
         else if (dest === "profile") app.openPerson(api.username)
         else if (dest === "saved") pageStack.push(Qt.resolvedUrl("PersonPage.qml"), { personKey: api.username, saved: true })
@@ -285,7 +303,7 @@ Page {
     Timer { id: readTimer; interval: 700; onTriggered: page.markScrolledRead() }
 
     property string accountKey: api.currentAccount + "|" + api.instance + "|" + api.apiLabel + "|" + api.loggedIn
-    onAccountKeyChanged: if (!isCommunity) {
+    onAccountKeyChanged: if (isMain) {
         listingType = startListing()
         sort = startSort()
         reload()
@@ -296,11 +314,15 @@ Page {
     function setSort(v) {
         sort = v
         if (isCommunity && app.settings.rememberCommunitySort) api.setAccountValue(sortKey, v)
-        if (!isCommunity) app.setPref("defaultSort", v)     // the main feed's sort is remembered per account
+        if (isMain) app.setPref("sort" + listingType, v)     // per feed (All, Local…) and account
         reload()
     }
     Component.onCompleted: {
-        if (!isCommunity && !app.rootFeed) app.rootFeed = page
+        if (isMain && !app.rootFeed) app.rootFeed = page
+        if (isCommunity) {      // its own default (Settings), unless this community has a remembered one
+            var cs = app.pref("communitySort")
+            if (cs && api.postSorts.indexOf(cs) >= 0) sort = cs
+        }
         if (isCommunity && app.settings.rememberCommunitySort) {
             var s = api.accountValue(sortKey, "")
             if (s && api.postSorts.indexOf(s) >= 0) sort = s
@@ -334,6 +356,7 @@ Page {
                 id: header
                 visible: !page.slides
                 title: page.isCommunity ? (page.community ? page.community.title : page.communityName)
+                     : page.isGroup ? page.groupTitle
                                         : U.prettySort(page.listingType)
                 description: U.prettySort(page.sort) + (page.offline ? " · " + qsTr("offline") : "")
                              + (page.isCommunity && page.community ? " · " + qsTr("%1 subscribers").arg(U.count(page.community.subscribers)) : "")
@@ -348,7 +371,7 @@ Page {
                 onClicked: page.moreMenu()
             }
             MenuItem {
-                visible: !page.isCommunity && api.loggedIn && api.unread > 0
+                visible: page.isMain && api.loggedIn && api.unread > 0
                 text: qsTr("Inbox (%1)").arg(api.unread)
                 onClicked: page.goTo("inbox")
             }
@@ -361,7 +384,7 @@ Page {
                 onClicked: page.chooseSort()
             }
             MenuItem {
-                visible: api.loggedIn && (!page.isCommunity || (!!page.community && (!page.community.postingRestricted || api.canModerate(page.community.id))))
+                visible: page.canPost
                 text: qsTr("New post")
                 onClicked: pageStack.push(Qt.resolvedUrl("ComposePostPage.qml"), page.isCommunity ? { community: page.community } : {})
             }
@@ -423,7 +446,7 @@ Page {
             enabled: list.count === 0 && !page.loading
             text: api.ready ? qsTr("Nothing here") : qsTr("No instance")
             hintText: !api.ready ? qsTr("Pull down to add an account")
-                    : (!page.isCommunity && page.listingType === "Subscribed") ? qsTr("Subscribe to communities, or swipe left to switch feed")
+                    : (page.isMain && page.listingType === "Subscribed") ? qsTr("Subscribe to communities, or swipe left to switch feed")
                     : page.skipsMicroblogs ? qsTr("Only microblogs here, and those are hidden in Local (Settings). Or try another sort")
                     : qsTr("Try another sort")
         }

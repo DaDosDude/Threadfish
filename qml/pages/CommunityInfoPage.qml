@@ -10,11 +10,60 @@ Page {
     // bindings read through c so a missing community never breaks the page
     readonly property var c: community || U.EMPTY_COMMUNITY
 
-    Component.onCompleted: if (community) api.getCommunity("" + community.id, function(err, c) {
-        if (err) { app.fail(err); return }
-        community = c
-        moderators = c.moderators || []
-    })
+    function reload() {
+        if (community) api.getCommunity("" + community.id, function(err, c) {
+            if (err) { app.fail(err); return }
+            community = c
+            moderators = c.moderators || []
+        })
+    }
+    Component.onCompleted: reload()
+    readonly property bool canMod: !!c.id && (api.canModerate(c.id) || api.isAdmin)
+
+    // moderators: add by name, remove, make top moderator (Lemmy: transfer)
+    function addModerator() {
+        app.askReason(qsTr("Add moderator"), qsTr("Name, e.g. alice or alice@lemmy.world"), true, function(name) {
+            name = name.trim().replace(/^@/, "")
+            api.getPerson(name, function(err, person) {
+                if (err || !person || !person.id) { app.fail(err || qsTr("Nobody found by that name")); return }
+                setModerator(person, true)
+            })
+        })
+    }
+    function setModerator(person, added) {
+        api.pf("community_mod", { community_id: c.id, person_id: person.id, added: added }, function(err) {
+            if (err) { app.fail(err); return }
+            app.notify(added ? qsTr("%1 is now a moderator").arg(person.name) : qsTr("%1 is no longer a moderator").arg(person.name))
+            api.refreshSite()
+            reload()
+        })
+    }
+    function transferTo(person) {
+        api.pf("community_transfer", { community_id: c.id, person_id: person.id }, function(err) {
+            if (err) { app.fail(err); return }
+            app.notify(qsTr("%1 is now the top moderator").arg(person.name))
+            reload()
+        })
+    }
+    // admins: remove or hide the whole community (a reason for the mod log)
+    function setRemoved(removed) {
+        app.askReason(removed ? qsTr("Remove community") : qsTr("Restore community"), qsTr("Reason"), false, function(reason) {
+            api.pf("community_remove", { community_id: c.id, removed: removed, reason: reason }, function(err) {
+                if (err) { app.fail(err); return }
+                app.notify(removed ? qsTr("Community removed") : qsTr("Community restored"))
+                reload()
+            })
+        })
+    }
+    function setHidden(hidden) {
+        app.askReason(hidden ? qsTr("Hide community") : qsTr("Show community again"), qsTr("Reason"), false, function(reason) {
+            api.pf("community_hide", { community_id: c.id, hidden: hidden, reason: reason }, function(err) {
+                if (err) { app.fail(err); return }
+                app.notify(hidden ? qsTr("Community hidden from All") : qsTr("Community shown in All again"))
+                reload()
+            })
+        })
+    }
 
     SilicaFlickable {
         id: flick
@@ -23,9 +72,29 @@ Page {
 
         PullDownMenu {
             MenuItem {
+                visible: !!page.c.id && api.isAdmin && api.pfAvailable("community_hide")
+                text: page.c.hidden ? qsTr("Show community in All again") : qsTr("Hide community from All")
+                onClicked: page.setHidden(!page.c.hidden)
+            }
+            MenuItem {
+                visible: !!page.c.id && api.isAdmin && api.pfAvailable("community_remove")
+                text: page.c.removed ? qsTr("Restore community") : qsTr("Remove community")
+                onClicked: page.setRemoved(!page.c.removed)
+            }
+            MenuItem {
                 visible: !!page.c.id && api.isAdmin && !!api.modCaps.purge
                 text: qsTr("Purge community")
                 onClicked: app.purge("community", page.c.id, page.c.qualifiedName, function() { app.closePage(page) })
+            }
+            MenuItem {
+                visible: page.canMod && api.pfAvailable("community_mod")
+                text: qsTr("Add moderator")
+                onClicked: page.addModerator()
+            }
+            MenuItem {
+                visible: page.canMod && api.pfAvailable("community_bans")
+                text: qsTr("Banned people")
+                onClicked: pageStack.push(Qt.resolvedUrl("CommunityBansPage.qml"), { community: page.c })
             }
             MenuItem {
                 visible: !!page.c.id && api.canModerate(page.c.id)
@@ -115,6 +184,8 @@ Page {
                 Tag { visible: page.c.nsfw; text: "NSFW"; warning: true }
                 Tag { visible: page.c.postingRestricted; text: qsTr("mods-only posting") }
                 Tag { visible: page.c.blocked; text: qsTr("blocked"); warning: true }
+                Tag { visible: !!page.c.removed; text: qsTr("removed"); warning: true }
+                Tag { visible: !!page.c.hidden; text: qsTr("hidden from All"); warning: true }
                 Tag { visible: page.c.subscribed === "Subscribed"; text: qsTr("subscribed"); highlight: true }
                 Tag { visible: api.canModerate(page.c.id); text: qsTr("you moderate"); highlight: true }
             }
@@ -129,9 +200,22 @@ Page {
             SectionHeader { text: qsTr("Moderators"); visible: page.moderators.length > 0 }
             Repeater {
                 model: page.moderators
-                delegate: BackgroundItem {
-                    height: Theme.itemSizeSmall
+                delegate: ListItem {
+                    id: modRow
+                    contentHeight: Theme.itemSizeSmall
                     onClicked: app.openPerson(modelData)
+                    menu: page.canMod && api.pfAvailable("community_mod") ? modMenu : null
+                    Component { id: modMenu; ContextMenu {
+                        MenuItem {
+                            visible: index > 0 && api.pfAvailable("community_transfer")
+                            text: qsTr("Make top moderator")
+                            onClicked: page.transferTo(modelData)
+                        }
+                        MenuItem {
+                            text: qsTr("Remove as moderator")
+                            onClicked: { var who = modelData; modRow.remorseDelete(function() { page.setModerator(who, false) }) }
+                        }
+                    } }
                     Avatar {
                         id: mav
                         x: Theme.horizontalPageMargin

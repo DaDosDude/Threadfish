@@ -3,7 +3,7 @@ import Sailfish.Silica 1.0
 import "../components"
 
 // Entry point for moderators and admins: report queue, registration
-// applications, mod log, and the communities you moderate.
+// applications, the instance's banned list, mod log, and the communities you moderate.
 Page {
     id: page
     readonly property var mods: (api.site && api.site.moderates) || []
@@ -37,6 +37,12 @@ Page {
                 text: qsTr("Registration applications")
                 count: api.unreadDetail.registrations || 0
                 onClicked: pageStack.push(Qt.resolvedUrl("RegistrationsPage.qml"))
+            }
+            DrawerRow {
+                visible: api.isAdmin && api.pfAvailable("banned_users")
+                icon: "image://theme/icon-m-dismiss"
+                text: qsTr("Banned from the instance")
+                onClicked: pageStack.push(Qt.resolvedUrl("BannedPage.qml"))
             }
             DrawerRow {
                 icon: "image://theme/icon-m-document"

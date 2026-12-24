@@ -22,7 +22,8 @@ Sailfish OS 5.1 or later, on a 64-bit phone (aarch64).
 ## What it does
 
 **Reading**
-- Five ways to see a feed: cards, cards with full-size pictures, small cards, a compact list, or full-screen slides
+- Five ways to see a feed: small, medium and full cards, a compact list, or full-screen slides
+- Link pictures shown large with the site under them; a sort of their own for All, Local, Subscribed and communities
 - Vote, save and more right under every card; tap a comment for its buttons, long press to hide it
 - Galleries you swipe through in the feed, GIFs, and videos that play in the app
 - Image viewer with zoom; save or share a picture
@@ -44,14 +45,17 @@ Sailfish OS 5.1 or later, on a 64-bit phone (aarch64).
 - The cover shows how many are waiting, on how many accounts
 
 **PieFed extras**
-- Polls, events, post flair, reactions, galleries
+- Polls, events, flair, reactions, galleries
+- Browse topics and feeds, subscribe to feeds, get notified of new posts in a topic
 - Get notified about new activity on a post, comment, community or person; follow people
 - On an older server, what it doesn't have is simply not there
 
 **Moderators and admins**
-- Tools on every post and comment: remove, lock, pin, ban; on PieFed also mark as NSFW and see who voted
-- Report queue and mod log
-- Registration applications; purge (Lemmy)
+- Tools on every post and comment: remove, lock, pin (also to the instance), ban and unban, moderator comments, see who
+  voted; on PieFed also mark as NSFW and community ban lists
+- Add and remove moderators; on Lemmy also hand over, remove or hide a community, and make admins
+- Report queue (also private messages) and mod log
+- Registration applications; banned list and purge (Lemmy)
 
 **Accounts**
 - Several accounts on different servers, switched with a tap; or look around without one
@@ -61,6 +65,7 @@ Sailfish OS 5.1 or later, on a 64-bit phone (aarch64).
 ## Privacy
 
 - Threadfish connects to the servers you log in to or browse, and to wherever the pictures and videos in posts are hosted.
+- Web links open in the browser, or on a private page in the app that keeps nothing (a setting).
 - Videos from sites such as Streamable, Vimeo or PeerTube open in the browser. Playing them in the app is a setting, off by
   default, because the app then contacts those sites.
 - Logins are stored encrypted on your phone, in Threadfish's own space, never as readable text. The key is on the phone as

@@ -267,7 +267,8 @@ QVariantList Markdown::buildBlocks(const QString &markdown, const QString &linkC
         }
         if (styled && !linkColor.isEmpty()) {
             // StyledText has no CSS; colour links inline (Text.linkColor needs Qt 5.10+).
-            body.replace(QRegExp(QStringLiteral("(<a href=\"[^\"]*\">)")), QStringLiteral("\\1<font color=\"%1\">").arg(linkColor));
+            // any attributes after href too: [text](url "title") gives a title
+            body.replace(QRegExp(QStringLiteral("(<a href=\"[^\"]*\"[^>]*>)")), QStringLiteral("\\1<font color=\"%1\">").arg(linkColor));
             body.replace(QStringLiteral("</a>"), QStringLiteral("</font></a>"));
         }
         body = Emoji::inHtml(body, emojiPx);

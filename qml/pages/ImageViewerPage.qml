@@ -27,12 +27,17 @@ Page {
     readonly property bool loading: shown.status === Image.Loading || (!still && img.status === Image.Null && !!source)
     readonly property real iw: Math.max(1, shown.implicitWidth)
     readonly property real ih: Math.max(1, shown.implicitHeight)
-    readonly property real fit: Math.min(width / iw, height / ih)
+    // The camera cutout: a tall picture is fitted below it, and a zoomed one can be moved
+    // clear of it (Flickable margins). Portrait: top and bottom; landscape: the sides.
+    readonly property real cutout: typeof Screen !== "undefined" && Screen.topCutout ? Screen.topCutout.height : 0
+    readonly property bool upright: width <= height
+    readonly property real padV: upright ? cutout : 0
+    readonly property real padH: upright ? 0 : cutout
+    readonly property real fit: Math.min((width - 2 * padH) / iw, (height - 2 * padV) / ih)
     readonly property real maxZoom: Math.max(4, 2 / fit)   // at least 2x the real pixels
     property bool actionsShown: false
     // swipe up/down to close (fitted only): the picture follows the finger
     property real dragY: 0
-    readonly property bool dismissing: Math.abs(dragY) > 0
     function close() { pageStack.pop(pageStack.previousPage(page), PageStackAction.Immediate) }
 
     // gallery: the picture follows the finger sideways, then slides away
@@ -62,8 +67,8 @@ Page {
         var py = (flick.contentY + vy) / Math.max(1, flick.contentHeight)
         var cw = Math.max(flick.width, iw * fit * z), ch = Math.max(flick.height, ih * fit * z)
         zoom = z
-        flick.contentX = Math.max(0, Math.min(cw - flick.width, px * cw - vx))
-        flick.contentY = Math.max(0, Math.min(ch - flick.height, py * ch - vy))
+        flick.contentX = Math.max(-padH, Math.min(cw - flick.width + padH, px * cw - vx))
+        flick.contentY = Math.max(-padV, Math.min(ch - flick.height + padV, py * ch - vy))
     }
     function resetZoom() {
         zoom = 1
@@ -79,6 +84,10 @@ Page {
         contentWidth: Math.max(width, page.iw * page.fit * page.zoom)
         contentHeight: Math.max(height, page.ih * page.fit * page.zoom)
         interactive: page.zoom > 1.01
+        topMargin: page.zoom > 1.01 ? page.padV : 0
+        bottomMargin: topMargin
+        leftMargin: page.zoom > 1.01 ? page.padH : 0
+        rightMargin: leftMargin
         boundsBehavior: Flickable.StopAtBounds
         clip: true
 
@@ -218,7 +227,7 @@ Page {
 
     Rectangle {
         visible: page.images.length > 1
-        anchors { top: parent.top; topMargin: Theme.itemSizeSmall; horizontalCenter: parent.horizontalCenter }
+        anchors { top: parent.top; topMargin: Math.max(Theme.itemSizeSmall, page.padV + Theme.paddingMedium); horizontalCenter: parent.horizontalCenter }
         width: counter.width + 2 * Theme.paddingLarge
         height: counter.height + Theme.paddingSmall
         radius: height / 2

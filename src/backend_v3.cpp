@@ -1,6 +1,6 @@
 // Lemmy 0.19 (/api/v3) and PieFed (/api/alpha).
 // PieFed's API was modelled on Lemmy v3; the differences live in the
-// PiefedBackend overrides and the field-name hooks (see DIFFERENCES.md).
+// PiefedBackend overrides and the field-name hooks.
 // PieFed reference: pyfedi app/api/alpha/{routes,schema}.py.
 
 #include "backend.h"
@@ -234,6 +234,7 @@ QVariantMap LemmyBackend::postFields(const QJsonObject &pv) const
     m.insert(QStringLiteral("creatorBlocked"), flag(pv, "creator_blocked"));
     m.insert(QStringLiteral("creatorIsMod"), flag(pv, "creator_is_moderator"));
     m.insert(QStringLiteral("creatorIsAdmin"), flag(pv, "creator_is_admin"));
+    m.insert(QStringLiteral("creatorBannedFromCommunity"), flag(pv, "creator_banned_from_community"));
     const QVariantMap creator = normPerson(obj(pv, "creator"));
     m.insert(QStringLiteral("creator"), creator);
     if (m.value(QStringLiteral("creatorId")).toInt() == 0)
@@ -250,6 +251,8 @@ QVariantMap LemmyBackend::normPost(const QJsonObject &pv) const
     QVariantMap m = postFields(pv);
     const QJsonObject p = obj(pv, "post");
     m.insert(QStringLiteral("featured"), flag(p, "featured_community") || flag(p, "featured_local"));
+    m.insert(QStringLiteral("featuredCommunity"), flag(p, "featured_community"));
+    m.insert(QStringLiteral("featuredLocal"), flag(p, "featured_local"));
     m.insert(QStringLiteral("kind"), postKind(str(p, "url"), str(p, "url_content_type"), QString()));
     m.insert(QStringLiteral("videoUrl"), videoUrl(str(p, "url"), str(p, "url_content_type"), str(p, "embed_video_url")));
     return m;
@@ -279,6 +282,7 @@ QVariantMap LemmyBackend::commentFields(const QJsonObject &cv) const
     m.insert(QStringLiteral("saved"), flag(cv, "saved"));
     m.insert(QStringLiteral("creatorIsMod"), flag(cv, "creator_is_moderator"));
     m.insert(QStringLiteral("creatorIsAdmin"), flag(cv, "creator_is_admin"));
+    m.insert(QStringLiteral("creatorBannedFromCommunity"), flag(cv, "creator_banned_from_community"));
     const QVariantMap creator = normPerson(obj(cv, "creator"));
     m.insert(QStringLiteral("creator"), creator);
     int creatorId = num(c, qPrintable(creatorIdKey()));
@@ -317,6 +321,8 @@ QVariantMap LemmyBackend::normCommunity(const QJsonObject &cv) const
     m.insert(QStringLiteral("local"), flag(c, "local"));
     m.insert(QStringLiteral("instanceId"), num(c, "instance_id"));
     m.insert(QStringLiteral("postingRestricted"), flag(c, "posting_restricted_to_mods"));
+    m.insert(QStringLiteral("removed"), flag(c, "removed"));
+    m.insert(QStringLiteral("hidden"), flag(c, "hidden"));
     m.insert(QStringLiteral("subscribed"), nonEmpty(str(cv, "subscribed"), QStringLiteral("NotSubscribed")));
     m.insert(QStringLiteral("blocked"), flag(cv, "blocked"));
     m.insert(QStringLiteral("subscribers"), num(counts, "subscribers"));
@@ -333,6 +339,7 @@ QVariantMap LemmyBackend::normPerson(const QJsonObject &p) const
     m.insert(QStringLiteral("name"), str(p, "name"));
     m.insert(QStringLiteral("displayName"), nonEmpty(str(p, "display_name"), str(p, "name")));
     m.insert(QStringLiteral("actorId"), str(p, "actor_id"));
+    m.insert(QStringLiteral("local"), flag(p, "local"));
     m.insert(QStringLiteral("qualifiedName"), str(p, "name") + QLatin1Char('@') + hostOf(str(p, "actor_id")));
     m.insert(QStringLiteral("avatar"), str(p, "avatar"));
     m.insert(QStringLiteral("banner"), str(p, "banner"));
@@ -567,6 +574,8 @@ QVariantMap PiefedBackend::normPost(const QJsonObject &pv) const
     QVariantMap m = postFields(pv);
     const QJsonObject p = obj(pv, "post");
     m.insert(QStringLiteral("featured"), flag(p, "sticky") || flag(p, "instance_sticky"));
+    m.insert(QStringLiteral("featuredCommunity"), flag(p, "sticky"));
+    m.insert(QStringLiteral("featuredLocal"), flag(p, "instance_sticky"));
     // PieFed provides a smaller thumbnail; prefer it in lists.
     if (!str(p, "small_thumbnail_url").isEmpty())
         m.insert(QStringLiteral("thumbnail"), str(p, "small_thumbnail_url"));
@@ -769,10 +778,39 @@ QVariantMap PiefedBackend::normPerson(const QJsonObject &p) const
 }
 
 // ---------------------------------------------------------------------------
-// PieFed extras by name (pyfedi app/api/alpha/routes.py). Args are the request
-// fields as the API names them. An older server without the route answers
-// 404/405; ApiClient::pf turns that into "not_supported".
+// Extras by name (Backend::pfAction)
 // ---------------------------------------------------------------------------
+// Lemmy 0.19's share of the extras: vote lists and the moderator / admin requests,
+// under the names Threadfish uses on every server.
+ApiCall LemmyBackend::pfAction(const QString &action, const QVariantMap &args) const
+{
+    struct Route { const char *name, *method, *path; };
+    static const Route routes[] = {
+        {"post_votes", "GET", "/post/like/list"},
+        {"comment_votes", "GET", "/comment/like/list"},
+        {"post_feature_local", "POST", "/post/feature"},          // + feature_type Local
+        {"comment_distinguish", "POST", "/comment/distinguish"},
+        {"community_mod", "POST", "/community/mod"},
+        {"community_transfer", "POST", "/community/transfer"},
+        {"community_remove", "POST", "/community/remove"},
+        {"community_hide", "PUT", "/community/hide"},
+        {"admin_add", "POST", "/admin/add"},
+        {"banned_users", "GET", "/user/banned"},
+    };
+    for (const Route &r : routes) {
+        if (action != QLatin1String(r.name))
+            continue;
+        QVariantMap a = args;
+        if (action == QLatin1String("post_feature_local"))
+            a.insert(QStringLiteral("feature_type"), QStringLiteral("Local"));
+        return routed(r.method, r.path, a);
+    }
+    return ApiCall();
+}
+
+// PieFed's extras (pyfedi app/api/alpha/routes.py). Args are the request fields as the
+// API names them. An older server without the route answers 404/405; ApiClient::pf
+// turns that into "not_supported".
 ApiCall PiefedBackend::pfAction(const QString &action, const QVariantMap &args) const
 {
     struct Route { const char *name, *method, *path; };
@@ -795,6 +833,7 @@ ApiCall PiefedBackend::pfAction(const QString &action, const QVariantMap &args) 
         {"suggest", "GET", "/suggest_completion"},
         // feeds, filters, notes, flair, scheduled posts
         {"feed_get", "GET", "/feed"},
+        {"person_name", "GET", "/user"},                          // person_id: just who (no posts)
         {"feed_create", "POST", "/feed"},
         {"feed_edit", "PUT", "/feed"},
         {"feed_delete", "POST", "/feed/delete"},
@@ -836,37 +875,25 @@ ApiCall PiefedBackend::pfAction(const QString &action, const QVariantMap &args) 
         {"post_nsfw", "POST", "/community/moderate/post/nsfw"},
         {"community_bans", "GET", "/community/moderate/bans"},
         {"community_mod", "POST", "/community/mod"},
-        {"community_transfer", "POST", "/community/transfer"},
-        {"community_hide", "PUT", "/community/hide"},
-        {"community_remove", "POST", "/community/remove"},
         {"community_delete", "POST", "/community/delete"},
+        {"post_feature_local", "POST", "/post/feature"},          // + feature_type Local
+        {"comment_distinguish", "POST", "/comment/distinguish"},  // comment_id -> comment_reply_id
         {"pm_report", "POST", "/private_message/report"},
         {"pm_reports", "GET", "/private_message/report/list"},
         {"pm_report_resolve", "PUT", "/private_message/report/resolve"},
-        // admin
-        {"admin_add", "POST", "/admin/add"},
-        {"admin_purge_post", "POST", "/admin/purge/post"},
-        {"admin_purge_comment", "POST", "/admin/purge/comment"},
-        {"admin_purge_person", "POST", "/admin/purge/person"},
-        {"admin_purge_community", "POST", "/admin/purge/community"},
-        {"banned_users", "GET", "/user/banned"},
+        // admin. Not here: adding admins, the banned list, purge, and removing, hiding or
+        // handing over a community (PieFed's app API answers "not_yet_implemented")
         {"site_version", "GET", "/site/version"},
     };
     for (const Route &r : routes) {
         if (action != QLatin1String(r.name))
             continue;
-        ApiCall c;
-        c.method = QLatin1String(r.method);
-        c.path = QLatin1String(r.path);
-        if (c.method == QLatin1String("GET")) {
-            for (auto it = args.constBegin(); it != args.constEnd(); ++it)
-                c.query.addQueryItem(it.key(), it.value().type() == QVariant::Bool
-                                     ? (it.value().toBool() ? QStringLiteral("true") : QStringLiteral("false"))
-                                     : it.value().toString());
-        } else {
-            c.body = QJsonObject::fromVariantMap(args);
-        }
-        return c;
+        QVariantMap a = args;
+        if (action == QLatin1String("post_feature_local"))
+            a.insert(QStringLiteral("feature_type"), QStringLiteral("Local"));
+        if (action == QLatin1String("comment_distinguish") && a.contains(QStringLiteral("comment_id")))
+            a.insert(QStringLiteral("comment_reply_id"), a.take(QStringLiteral("comment_id")));
+        return routed(r.method, r.path, a);
     }
     return ApiCall();
 }
@@ -879,7 +906,8 @@ QVariantMap PiefedBackend::modCaps() const
 {
     QVariantMap m = LemmyBackend::modCaps();
     m.insert(QStringLiteral("purge"), false);                  // routes return "not yet implemented"
-    m.insert(QStringLiteral("siteBanExpiry"), false);
+    m.insert(QStringLiteral("siteBanExpiry"), true);           // newer PieFed (expires_at); older ignores it
+    m.insert(QStringLiteral("localCommunityBanOnly"), true);   // the API bans only from this instance's communities
     m.insert(QStringLiteral("communityBanRemoveData"), false);
     m.insert(QStringLiteral("denyReason"), false);
     m.insert(QStringLiteral("siteBanReasonMax"), 50);
@@ -905,6 +933,12 @@ ApiCall PiefedBackend::approveRegistration(int appId, int personId, bool approve
                J({{"user_id", personId > 0 ? personId : appId}, {"approve", approve}}));
 }
 
+// PieFed's dates: "2025-06-07T02:29:07.980084Z", the fraction is required
+static QString pfTime(qint64 secs)
+{
+    return QDateTime::fromMSecsSinceEpoch(secs * 1000, Qt::UTC).toString(QStringLiteral("yyyy-MM-ddTHH:mm:ss.zzz")) + QLatin1Char('Z');
+}
+
 ApiCall PiefedBackend::banFromCommunity(int communityId, int personId, bool ban, bool,
                                         const QString &reason, qint64 expires) const
 {
@@ -914,20 +948,20 @@ ApiCall PiefedBackend::banFromCommunity(int communityId, int personId, bool ban,
     QJsonObject b = J({{"community_id", communityId}, {"user_id", personId},
                        {"reason", reason.isEmpty() ? QStringLiteral("-") : reason}});
     if (expires > 0)
-        b.insert(QStringLiteral("expires_at"),
-                 QDateTime::fromMSecsSinceEpoch(expires * 1000, Qt::UTC).toString(Qt::ISODate));
+        b.insert(QStringLiteral("expires_at"), pfTime(expires));
     else
         b.insert(QStringLiteral("permanent"), true);
     return post(QStringLiteral("/community/moderate/ban"), b);
 }
 
-ApiCall PiefedBackend::banFromSite(int personId, bool ban, bool removeData, const QString &reason, qint64) const
+ApiCall PiefedBackend::banFromSite(int personId, bool ban, bool removeData, const QString &reason, qint64 expires) const
 {
     if (!ban)
         return post(QStringLiteral("/user/unban"), J({{"person_id", personId}}));
-    return post(QStringLiteral("/user/ban"),
-                J({{"person_id", personId}, {"ban_ip_address", false}, {"purge_content", removeData},
-                   {"reason", reason.left(50)}}));
+    QJsonObject b = J({{"person_id", personId}, {"ban_ip_address", false}, {"purge_content", removeData},
+                       {"reason", reason.left(50)}});
+    b.insert(QStringLiteral("expires_at"), expires > 0 ? QJsonValue(pfTime(expires)) : QJsonValue());   // null: permanent
+    return post(QStringLiteral("/user/ban"), b);
 }
 
 ApiCall PiefedBackend::purge(const QString &, int, const QString &) const { return ApiCall(); }

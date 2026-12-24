@@ -58,8 +58,9 @@ var HOSTS = [
       get: "$1/api/v1/videos/$2",
       list: { path: "files", url: "fileUrl", height: "resolution.id", alt: "streamingPlaylists.*.files" },
       video: ["streamingPlaylists.*.playlistUrl"] },
-    // a Mastodon post with a video (any server)
-    { name: "Mastodon", match: /^(https?:\/\/[^\/]+)\/@[\w.@-]+\/(\d{15,})/,
+    // a Mastodon post with a video (any server). "maybe": most toots have none, so it isn't
+    // shown as a video; opening one looks, and without a video it opens as a link.
+    { name: "Mastodon", maybe: true, match: /^(https?:\/\/[^\/]+)\/@[\w.@-]+\/(\d{15,})/,
       get: "$1/api/v1/statuses/$2", list: { path: "media_attachments", url: "url", ext: /\.(mp4|webm|mov)(\?|$)/i } }
 ]
 
@@ -72,6 +73,8 @@ function find(url) {
     return null
 }
 function supported(url) { return !!find(url) }
+// a video page for sure (not one that only might hold a video)
+function surely(url) { var f = find(url); return !!f && !f.host.maybe }
 function hostName(url) {
     var f = find(url)
     if (!f) return ""

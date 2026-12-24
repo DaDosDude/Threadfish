@@ -211,26 +211,6 @@ var EMPTY_COMMENT = { id: 0, body: "", path: "0", depth: 0, score: 0, myVote: 0,
                       updatedMs: 0, creatorId: 0, creator: EMPTY_PERSON, community: EMPTY_COMMUNITY,
                       post: { id: 0, title: "" } }
 
-// ---- swipe / quick actions ----
-var POST_ACTIONS = ["none", "upvote", "downvote", "save", "hide", "read", "reply", "send", "share", "crosspost", "open", "community", "user"]
-var COMMENT_ACTIONS = ["none", "upvote", "downvote", "save", "reply", "collapse", "send", "share", "user"]
-
-function actionLabel(a) {
-    return ({ none: "None", upvote: "Upvote", downvote: "Downvote", save: "Save", hide: "Hide",
-              read: "Read / unread", reply: "Reply", share: "Copy link", send: "Share", crosspost: "Crosspost", open: "Open link",
-              community: "Go to community", user: "View user", collapse: "Collapse" })[a] || a
-}
-
-function actionIcon(a) {
-    return ({ upvote: "image://theme/icon-m-up", downvote: "image://theme/icon-m-down",
-              save: "image://theme/icon-m-favorite", hide: "image://theme/icon-m-dismiss",
-              read: "image://theme/icon-m-acknowledge", reply: "image://theme/icon-m-message",
-              share: "image://theme/icon-m-clipboard", send: "image://theme/icon-m-share",
-              crosspost: "image://theme/icon-m-repeat", open: "image://theme/icon-m-website",
-              community: "image://theme/icon-m-region", user: "image://theme/icon-m-person",
-              collapse: "image://theme/icon-m-up" })[a] || ""
-}
-
 // Sync-like colours: orange up, blue down, yellow save, green reply.
 function actionColor(a, Theme) {
     return ({ upvote: "#e8743b", downvote: "#4a7fd6", save: "#d9b310", hide: "#7a7a7a",

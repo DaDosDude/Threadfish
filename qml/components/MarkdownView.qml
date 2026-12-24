@@ -133,7 +133,6 @@ Column {
                 textFormat: block.styled ? Text.StyledText : Text.RichText
                 wrapMode: Text.Wrap
                 font.pixelSize: root.fontSize
-                font.italic: true
                 color: root.color
                 opacity: 0.9
                 onLinkActivated: app.openLink(link)

@@ -33,18 +33,18 @@ struct UploadSpec {
 // ---------------------------------------------------------------------------
 // Canonical shapes (plain QVariantMaps, straight into QML):
 //
-// Post:      id title body url thumbnail videoUrl lastActivityMs nsfw locked featured deleted removed
-//            hidden published publishedMs updatedMs score upvotes downvotes
-//            comments myVote saved read apId creatorId communityId
-//            creator{Person} community{Community}
+// Post:      id title body url thumbnail videoUrl lastActivityMs nsfw locked featured
+//            featuredCommunity featuredLocal deleted removed hidden published publishedMs
+//            updatedMs score upvotes downvotes comments myVote saved read apId imageRatio
+//            creatorId communityId creatorBannedFromCommunity creator{Person} community{Community}
 // Comment:   id postId parentId depth path body published publishedMs
 //            updatedMs score upvotes downvotes childCount myVote saved
-//            deleted removed locked distinguished apId creatorId
+//            deleted removed locked distinguished apId creatorId creatorBannedFromCommunity
 //            creator{Person} post{id,title} community{Community}
-// Community: id name title qualifiedName actorId icon banner description
-//            nsfw postingRestricted subscribed blocked subscribers posts comments
-// Person:    id name displayName qualifiedName actorId avatar banner bio bot
-//            banned isAdmin postCount commentCount publishedMs
+// Community: id name title qualifiedName actorId icon banner description local
+//            nsfw postingRestricted subscribed blocked removed hidden subscribers posts comments
+// Person:    id name displayName qualifiedName actorId avatar banner bio bot local
+//            banned isAdmin postCount commentCount publishedMs flair (PieFed)
 // Inbox:     kind(reply|mention|message) id read publishedMs
 //            comment{Comment}|message{Message}
 // Message:   id body publishedMs deleted read creator{Person} recipient{Person}
@@ -130,15 +130,19 @@ public:
     // kind = "post" | "comment"; purge kind adds "person" | "community".
     // expires: unix seconds, 0 = permanent. Null calls = unsupported.
     virtual QVariantMap modCaps() const;
-    // PieFed-only extras by name (polls, subscriptions, feeds, notes…): method and
-    // path for that action; the args go into the body (or the query for GET).
-    // Other servers: none (the client then answers "not_supported").
+    // Extras by name: PieFed's (polls, subscriptions, feeds, notes…) and, on Lemmy, the
+    // vote lists and moderator / admin requests (the same names everywhere). Method and
+    // path for that action; the args go into the body (or the query for GET). None:
+    // the client answers "not_supported".
     virtual ApiCall pfAction(const QString &action, const QVariantMap &args) const
     { Q_UNUSED(action); Q_UNUSED(args); return ApiCall(); }
     virtual ApiCall reportCount(int communityId) const;
     virtual ApiCall notificationCount() const { return ApiCall(); }       // PieFed: {count} of every unread notification
     virtual ApiCall registrationCount() const;
+    // kind: post | comment | message (private messages, admins)
     virtual ApiCall listReports(const QString &kind, const QString &page, bool unresolvedOnly, int communityId) const;
+    // private message reports: Lemmy 0.19 /private_message_report, PieFed and Lemmy 1.0 /private_message/report
+    virtual QString pmReportPath() const { return QStringLiteral("/private_message_report"); }
     virtual ApiCall resolveReport(const QString &kind, int reportId, bool resolved) const;
     virtual ApiCall listRegistrations(const QString &page, bool pendingOnly) const;
     virtual ApiCall approveRegistration(int appId, int personId, bool approve, const QString &reason) const;
@@ -153,7 +157,8 @@ public:
     // neither (null calls).
     virtual ApiCall listTopics() const { return ApiCall(); }
     virtual ApiCall listFeeds() const { return ApiCall(); }
-    // [{id, name, title, description, communities[Community], children[...]}]
+    // [{id, name, slug, description, communitiesCount, subscribers, subscribed,
+    //   activityAlert, userId, actorId, nsfw, communities[Community], children[...]}]
     QVariantList normTopicTree(const QJsonObject &resp, const char *key) const;
 
     // ---- account settings stored on the server --------------------------
@@ -192,7 +197,7 @@ public:
     virtual QVariantMap normUnread(const QJsonObject &resp) const;
     virtual QVariantMap normPersonContent(const QJsonObject &resp) const;   // {posts, comments}
 
-    // Report:       kind id reason resolved publishedMs reporter{Person}
+    // Report:       kind(post|comment|message) id reason resolved publishedMs reporter{Person}
     //               resolver{Person}|null author{Person} post{Post}
     //               comment{Comment}|null community{Community} originalTitle
     //               originalBody originalUrl originalText
@@ -232,6 +237,8 @@ public:
     // height / width of the picture, 0 when the server doesn't say (Lemmy next to the post, PieFed in it)
     static double imageRatio(const QJsonObject &postView);
     static ApiCall get(const QString &path);
+    // method + path with the args: the query for GET, else the body
+    static ApiCall routed(const char *method, const char *path, const QVariantMap &args);
     static ApiCall post(const QString &path, const QJsonObject &body = QJsonObject());
     static ApiCall put(const QString &path, const QJsonObject &body);
     static ApiCall del(const QString &path, const QJsonObject &body);
@@ -243,6 +250,8 @@ public:
 class LemmyBackend : public Backend
 {
 public:
+    // Of the PieFed extras: the vote lists and the moderator / admin requests Lemmy has too
+    ApiCall pfAction(const QString &action, const QVariantMap &args) const override;
     QString software() const override { return QStringLiteral("lemmy"); }
     QString apiRoot() const override { return QStringLiteral("/api/v3"); }
     QString apiLabel() const override { return QStringLiteral("Lemmy API v3"); }
@@ -290,6 +299,7 @@ protected:
 class PiefedBackend : public LemmyBackend
 {
 public:
+    QString pmReportPath() const override { return QStringLiteral("/private_message/report"); }
     QString software() const override { return QStringLiteral("piefed"); }
     QString apiRoot() const override { return QStringLiteral("/api/alpha"); }
     QString apiLabel() const override { return QStringLiteral("PieFed API alpha"); }
@@ -358,6 +368,8 @@ protected:
 class LemmyV4Backend : public Backend
 {
 public:
+    QString pmReportPath() const override { return QStringLiteral("/private_message/report"); }
+    ApiCall pfAction(const QString &action, const QVariantMap &args) const override;   // votes, mod / admin
     QString software() const override { return QStringLiteral("lemmy"); }
     QString apiRoot() const override { return QStringLiteral("/api/v4"); }
     QString apiLabel() const override { return QStringLiteral("Lemmy API v4"); }

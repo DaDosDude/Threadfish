@@ -413,6 +413,8 @@ QVariantMap LemmyV4Backend::normPost(const QJsonObject &pv) const
     m.insert(QStringLiteral("deleted"), flag(p, "deleted"));
     m.insert(QStringLiteral("removed"), flag(p, "removed"));
     m.insert(QStringLiteral("featured"), flag(p, "featured_community") || flag(p, "featured_local"));
+    m.insert(QStringLiteral("featuredCommunity"), flag(p, "featured_community"));
+    m.insert(QStringLiteral("featuredLocal"), flag(p, "featured_local"));
     m.insert(QStringLiteral("kind"), postKind(str(p, "url"), str(p, "url_content_type"), QString()));
     m.insert(QStringLiteral("videoUrl"), videoUrl(str(p, "url"), str(p, "url_content_type"), str(p, "embed_video_url")));
     m.insert(QStringLiteral("published"), str(p, "published_at"));
@@ -437,7 +439,12 @@ QVariantMap LemmyV4Backend::normPost(const QJsonObject &pv) const
     m.insert(QStringLiteral("creatorBlocked"), has(obj(pv, "person_actions"), "blocked_at"));
     m.insert(QStringLiteral("creatorIsMod"), flag(pv, "creator_is_moderator"));
     m.insert(QStringLiteral("creatorIsAdmin"), flag(pv, "creator_is_admin"));
-    m.insert(QStringLiteral("creator"), normPerson(obj(pv, "creator")));
+    m.insert(QStringLiteral("creatorBannedFromCommunity"), flag(pv, "creator_banned_from_community"));
+    {   // 1.0: banned from the instance is next to the post, not in the person
+        QVariantMap cr = normPerson(obj(pv, "creator"));
+        if (flag(pv, "creator_banned")) cr.insert(QStringLiteral("banned"), true);
+        m.insert(QStringLiteral("creator"), cr);
+    }
     QJsonObject wrapped;
     wrapped.insert(QStringLiteral("community"), obj(pv, "community"));
     wrapped.insert(QStringLiteral("community_actions"), obj(pv, "community_actions"));
@@ -470,7 +477,12 @@ QVariantMap LemmyV4Backend::normComment(const QJsonObject &cv) const
     m.insert(QStringLiteral("saved"), has(actions, "saved_at"));
     m.insert(QStringLiteral("creatorIsMod"), flag(cv, "creator_is_moderator"));
     m.insert(QStringLiteral("creatorIsAdmin"), flag(cv, "creator_is_admin"));
-    m.insert(QStringLiteral("creator"), normPerson(obj(cv, "creator")));
+    m.insert(QStringLiteral("creatorBannedFromCommunity"), flag(cv, "creator_banned_from_community"));
+    {
+        QVariantMap cr = normPerson(obj(cv, "creator"));
+        if (flag(cv, "creator_banned")) cr.insert(QStringLiteral("banned"), true);
+        m.insert(QStringLiteral("creator"), cr);
+    }
     const QJsonObject p = obj(cv, "post");
     QVariantMap postMini;
     postMini.insert(QStringLiteral("id"), num(p, "id"));
@@ -501,6 +513,7 @@ QVariantMap LemmyV4Backend::normCommunity(const QJsonObject &cv) const
     m.insert(QStringLiteral("nsfw"), flag(c, "nsfw"));
     m.insert(QStringLiteral("local"), flag(c, "local"));
     m.insert(QStringLiteral("postingRestricted"), flag(c, "posting_restricted_to_mods"));
+    m.insert(QStringLiteral("removed"), flag(c, "removed"));
     m.insert(QStringLiteral("subscribed"), followState(actions));
     m.insert(QStringLiteral("blocked"), has(actions, "blocked_at"));
     m.insert(QStringLiteral("subscribers"), num(c, "subscribers"));
@@ -517,6 +530,7 @@ QVariantMap LemmyV4Backend::normPerson(const QJsonObject &p) const
     m.insert(QStringLiteral("name"), str(p, "name"));
     m.insert(QStringLiteral("displayName"), nonEmpty(str(p, "display_name"), str(p, "name")));
     m.insert(QStringLiteral("actorId"), str(p, "ap_id"));
+    m.insert(QStringLiteral("local"), flag(p, "local"));
     m.insert(QStringLiteral("qualifiedName"), str(p, "name") + QLatin1Char('@') + hostOf(str(p, "ap_id")));
     m.insert(QStringLiteral("avatar"), str(p, "avatar"));
     m.insert(QStringLiteral("banner"), str(p, "banner"));
@@ -600,6 +614,46 @@ QVariantList LemmyV4Backend::normInbox(const QJsonObject &resp, const QString &k
 // ---------------------------------------------------------------------------
 // Moderation / admin
 // ---------------------------------------------------------------------------
+// Who voted (moderators and admins): pages by cursor; the first page is asked as "1".
+// And the moderator / admin requests, under the names Threadfish uses on every server.
+ApiCall LemmyV4Backend::pfAction(const QString &action, const QVariantMap &args) const
+{
+    const bool post = action == QLatin1String("post_votes");
+    if (post || action == QLatin1String("comment_votes")) {
+        ApiCall c = get(post ? QStringLiteral("/post/like/list") : QStringLiteral("/comment/like/list"));
+        const QString id = post ? QStringLiteral("post_id") : QStringLiteral("comment_id");
+        c.query.addQueryItem(id, args.value(id).toString());
+        const QString page = args.value(QStringLiteral("page")).toString();
+        addCursor(c, page == QLatin1String("1") ? QString() : page, args.value(QStringLiteral("limit"), 50).toInt());
+        return c;
+    }
+    struct Route { const char *name, *method, *path; };
+    static const Route routes[] = {
+        {"post_feature_local", "POST", "/post/feature"},          // + feature_type local
+        {"comment_distinguish", "POST", "/comment/distinguish"},
+        {"comment_lock", "POST", "/comment/lock"},                // reason is required
+        {"community_mod", "POST", "/community/mod"},
+        {"community_transfer", "POST", "/community/transfer"},
+        {"community_remove", "POST", "/community/remove"},        // reason is required
+        {"admin_add", "POST", "/admin/add"},
+        {"banned_users", "GET", "/admin/users"},                  // + banned_only
+    };
+    for (const Route &r : routes) {
+        if (action != QLatin1String(r.name))
+            continue;
+        QVariantMap a = args;
+        if (action == QLatin1String("post_feature_local"))
+            a.insert(QStringLiteral("feature_type"), QStringLiteral("local"));
+        if ((action == QLatin1String("comment_lock") || action == QLatin1String("community_remove"))
+                && !a.contains(QStringLiteral("reason")))
+            a.insert(QStringLiteral("reason"), QString());
+        if (action == QLatin1String("banned_users"))
+            a.insert(QStringLiteral("banned_only"), true);
+        return routed(r.method, r.path, a);
+    }
+    return ApiCall();
+}
+
 QVariantMap LemmyV4Backend::modCaps() const
 {
     QVariantMap m = Backend::modCaps();
@@ -614,7 +668,8 @@ ApiCall LemmyV4Backend::listReports(const QString &kind, const QString &page, bo
 {
     ApiCall c = get(QStringLiteral("/report/list"));
     addCursor(c, page, 20);
-    c.query.addQueryItem(QStringLiteral("type_"), kind == QLatin1String("comment") ? QStringLiteral("comments")
+    c.query.addQueryItem(QStringLiteral("type_"), kind == QLatin1String("message") ? QStringLiteral("private_messages")
+                                                : kind == QLatin1String("comment") ? QStringLiteral("comments")
                                                                                    : QStringLiteral("posts"));
     c.query.addQueryItem(QStringLiteral("unresolved_only"), unresolvedOnly ? QStringLiteral("true") : QStringLiteral("false"));
     if (communityId > 0)
@@ -672,11 +727,12 @@ ApiCall LemmyV4Backend::modlog(const QString &page, int communityId, int personI
 QVariantList LemmyV4Backend::normReports(const QJsonObject &resp, const QString &kind) const
 {
     QVariantList out;
-    const QString want = kind == QLatin1String("comment") ? QStringLiteral("comment") : QStringLiteral("post");
+    const QString want = kind == QLatin1String("message") ? QStringLiteral("private_message")
+                       : kind == QLatin1String("comment") ? QStringLiteral("comment") : QStringLiteral("post");
     for (const QJsonValue &v : resp.value(QLatin1String("items")).toArray()) {
         const QJsonObject o = v.toObject();
         if (str(o, "type_") == want)
-            out.append(normReport(o, want));
+            out.append(normReport(o, want == QLatin1String("private_message") ? QStringLiteral("message") : want));
     }
     return out;
 }

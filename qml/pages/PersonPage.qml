@@ -6,7 +6,6 @@ import "../components/Utils.js" as U
 // User profile with posts/comments; on your own profile also Saved.
 Page {
     id: page
-    // app-wide bottom bar: your own profile is the Profile tab
     function scrollToTop() { list.positionViewAtBeginning() }
     property string personKey            // id, "name" or "name@host"
     property var person: null
@@ -66,6 +65,7 @@ Page {
     Component.onCompleted: { loadDetails(); reload() }
     ListModel { id: model }
 
+    RemorsePopup { id: adminRemorse }
     SilicaListView {
         id: list
         pressDelay: 0       // galleries in the rows need the touch before the page does
@@ -93,6 +93,20 @@ Page {
                         if (err) { app.fail(err); return }
                         var p = page.person; p.blocked = b; page.person = null; page.person = p
                         app.notify(b ? qsTr("Blocked") : qsTr("Unblocked"))
+                    })
+                }
+            }
+            MenuItem {
+                visible: api.isAdmin && !!page.person && !page.isMe && api.pfAvailable("admin_add") && !!page.person.local
+                text: page.person && page.person.isAdmin ? qsTr("Remove as admin") : qsTr("Make admin")
+                onClicked: {
+                    var p = page.person, add = !p.isAdmin
+                    adminRemorse.execute(add ? qsTr("Making %1 admin").arg(p.name) : qsTr("Removing %1 as admin").arg(p.name), function() {
+                        api.pf("admin_add", { person_id: p.id, added: add }, function(err) {
+                            if (err) { app.fail(err); return }
+                            p.isAdmin = add; page.person = null; page.person = p
+                            app.notify(add ? qsTr("%1 is now an admin").arg(p.name) : qsTr("%1 is no longer an admin").arg(p.name))
+                        })
                     })
                 }
             }

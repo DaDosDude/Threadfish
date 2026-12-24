@@ -2,7 +2,7 @@ import QtQuick 2.0
 import Sailfish.Silica 1.0
 import "../components/Utils.js" as U
 
-// First-run wizard: account (or anonymous), feed, layout, swipes, content,
+// First-run wizard: account (or anonymous), feed, layout, content,
 // notifications. Every choice is an ordinary setting, changeable later.
 Page {
     id: page
@@ -374,6 +374,12 @@ Page {
                     description: qsTr("Redgifs, Streamable, PeerTube and other video sites. Off: they open in the browser. On: the site is contacted when you tap play, or when such a slide is on screen in Slides, and sees your IP address.")
                     checked: page.s.thirdPartyVideos
                     onClicked: page.s.thirdPartyVideos = checked
+                }
+                TextSwitch {
+                    text: qsTr("Open web links in the app")
+                    description: qsTr("A private page that keeps nothing, with a button to open the browser. Off: links open in the browser.")
+                    checked: page.s.openLinksWith === "inapp"
+                    onClicked: page.s.openLinksWith = checked ? "inapp" : "external"
                 }
                 TextSwitch {
                     text: qsTr("Mark posts read when opened")
