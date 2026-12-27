@@ -1,3 +1,4 @@
+#include "logbuffer.h"
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QQmlContext>
@@ -69,6 +70,7 @@ int main(int argc, char *argv[])
 {
     if (qEnvironmentVariableIsSet("THREADFISH_CHECK"))
         return backgroundCheck(argc, argv);
+    LogBuffer::install();           // the recent log for "Copy log" (About), in memory only
 
     QScopedPointer<QGuiApplication> app(SailfishApp::application(argc, argv));
     setUp(app.data());
@@ -89,6 +91,8 @@ int main(int argc, char *argv[])
     view->rootContext()->setContextProperty(QStringLiteral("phone"), &phone);
     view->rootContext()->setContextProperty(QStringLiteral("imageCache"), &imageCache);
     view->rootContext()->setContextProperty(QStringLiteral("appVersion"), QStringLiteral(APP_VERSION));
+    static LogBuffer log;
+    view->rootContext()->setContextProperty(QStringLiteral("Log"), &log);
     view->setSource(SailfishApp::pathToMainQml());
     // Pages are created by Silica's PageStack, outside main.qml's id scope,
     // so expose the window explicitly.

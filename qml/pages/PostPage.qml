@@ -25,6 +25,8 @@ Page {
     property int loadingMoreFor: 0
     property int loadGen: 0
     property var crossPosts: []
+    // the post's picture: the server's, the first one in its text, or a video site's (setting)
+    readonly property string thumb: (page.postRev, app.postPicture(post))
     // Comments newer than the previous visit are marked; 0 = never opened before. Kept while
     // the page is open, so a refresh doesn't take the marks away.
     property real previousVisit: -1
@@ -71,6 +73,7 @@ Page {
             postRev++
             if (more.length === 0) setMore(crossPosts)
             page.postEdited(p)
+            page.keepSnapshot()
         })
     }
 
@@ -112,6 +115,14 @@ Page {
             if (!res.nextPage || items.length === before) nextSource()
             else fillTimer.restart()
             recomputeMissing()
+            page.keepSnapshot()
+            if (page.placeComment && page.keepPlace) {
+                page.holdPlace()
+                if (page.rowOf(page.placeComment) < 0) {        // not loaded yet: a few more pages at most
+                    if (++page.placeTries < 6 && !page.exhausted) loadMore()
+                    else { page.placeComment = 0; page.placeY = 0; page.holdPlace() }      // gone: the top of the post
+                }
+            }
         })
     }
 
@@ -324,7 +335,58 @@ Page {
         })
     }
 
+    // ---- where you are in the post ----
+    // Until you scroll yourself, the view stays where it should be while pictures load and the
+    // post's height changes: at the top, or at the place you had when you last left the post.
+    property bool keepPlace: true
+    property real placeY: 0                 // how far into the post itself
+    property int placeComment: 0            // or: this comment at the top
+    property int placeTries: 0              // pages loaded to find it
+    function holdPlace() {
+        if (!keepPlace || list.moving || list.dragging) return
+        if (placeComment) {         // held there while the post above it still grows
+            var r = rowOf(placeComment)
+            if (r >= 0) list.positionViewAtIndex(r, ListView.Beginning)
+            return
+        }
+        list.contentY = list.originY + placeY
+    }
+    function rememberPlace() {
+        if (focusComment || !postId) return
+        var top = list.indexAt(list.width / 2, list.contentY + Theme.paddingSmall)
+        if (top >= 0 && top < model.count) app.setPostPlace(postId, { commentId: items[model.get(top).i].id })
+        else if (list.contentY - list.originY > Theme.itemSizeLarge) app.setPostPlace(postId, { y: list.contentY - list.originY })
+        else app.setPostPlace(postId, null)
+    }
+    // the post and the comments loaded so far, for opening it again (app.keepPost)
+    function keepSnapshot() {
+        if (focusComment || !postId || !post) return
+        var rows = []
+        for (var r = 0; r < model.count; r++) rows.push({ i: model.get(r).i, src: model.get(r).src })
+        app.keepPost(postId, { snap: { post: post, crossPosts: crossPosts, more: more, source: source, items: items,
+                                       rows: rows, collapsed: collapsed, missing: missing, nextPage: nextPage,
+                                       exhausted: exhausted, sort: sort } })
+    }
+    function restoreSnapshot(s) {
+        post = s.post; crossPosts = s.crossPosts; more = s.more; source = s.source
+        items = s.items; collapsed = s.collapsed; missing = s.missing
+        nextPage = s.nextPage; exhausted = s.exhausted
+        model.clear()
+        for (var r = 0; r < s.rows.length; r++) model.append({ i: s.rows[r].i, rev: 0, src: s.rows[r].src })
+        postRev++
+    }
+    // kept whenever scrolling stops (by the time the page is destroyed its list is gone)
+    Timer { id: placeTimer; interval: 400; onTriggered: page.rememberPlace() }
+
     Component.onCompleted: {
+        var been = focusComment ? null : app.postPlaces[postId]
+        var place = been && been.place
+        if (place) { placeComment = place.commentId || 0; placeY = place.y || 0 }
+        if (been && been.snap && been.snap.sort === sort) {     // as it was: no server request
+            restoreSnapshot(been.snap)
+            holdPlace()
+            return
+        }
         loadPost()
         reloadComments()
     }
@@ -442,7 +504,7 @@ Page {
                 readonly property bool hosted: !!p && !p.videoUrl && app.isHostedVideo(p.url)     // a video site's page
                 readonly property bool video: !!p && (!!p.videoUrl || hosted)
                 // images in the body show inline there
-                readonly property string src: p ? (video ? (p.thumbnail || "") : U.isImagePost(p) ? p.url : "") : ""
+                readonly property string src: p ? (video ? (page.thumb || "") : U.isImagePost(p) ? p.url : "") : ""
                 // GIFs play (AnimatedImage); stills stay a plain Image, decoded at screen size
                 readonly property bool gif: /\.gif(\?|$)/i.test(src)
                 readonly property Item shown: gif ? gifImage : postImage
@@ -505,7 +567,7 @@ Page {
                 id: bigLink
                 objectName: "postBigLink"
                 readonly property bool shown: !!p && !!p.url && !p.gallery && !U.isImagePost(p) && !app.isVideoPost(p)
-                                              && !!p.thumbnail && app.settings.showThumbnails && !(p.nsfw && app.settings.blurNsfw)
+                                              && !!page.thumb && app.settings.showThumbnails && !(p.nsfw && app.settings.blurNsfw)
                 visible: shown
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * x
@@ -515,7 +577,8 @@ Page {
                 Image {
                     id: bigPic
                     anchors.fill: parent
-                    source: bigLink.shown ? app.imgUrl(p.thumbnail, "full") : ""
+                    source: bigLink.shown ? app.imgUrl(page.thumb, "full") : ""
+                    sourceSize.width: Math.max(width, 1) * 1.5        // decoded at the size shown
                     fillMode: Image.PreserveAspectFit
                     asynchronous: true
                 }
@@ -528,13 +591,13 @@ Page {
                 onClicked: app.openLink(p.url)
                 Image {
                     id: linkThumb
-                    readonly property bool shown: !!p && !!p.thumbnail && !bigLink.shown
+                    readonly property bool shown: !!p && !!page.thumb && !bigLink.shown
                     visible: shown
                     x: Theme.horizontalPageMargin
                     anchors.verticalCenter: parent.verticalCenter
                     width: shown ? Theme.itemSizeSmall : 0
                     height: width
-                    source: shown ? app.imgUrl(p.thumbnail, "thumb") : ""
+                    source: shown ? app.imgUrl(page.thumb, "thumb") : ""
                     fillMode: Image.PreserveAspectCrop
                     sourceSize.width: width
                     clip: true
@@ -674,35 +737,42 @@ Page {
             }
         }
 
-        delegate: Loader {
-            id: rowLoader
-            readonly property var srcPost: model.src > 0 ? page.more[model.src - 1] : page.post
+        // The row takes its height from the comment inside: a hidden one (its thread folded
+        // away) has none, so it leaves no gap. (A Loader that just went inactive kept its last
+        // height; a sized Loader forces its size onto the comment, so neither works alone.)
+        delegate: Item {
             width: list.width
-            property var c: (model.rev, page.items[model.i]) || U.EMPTY_COMMENT
-            active: c.id !== 0 && !(page.stateRev, page.hidden(c))
-            // no explicit height: a sized Loader would force its size onto the
-            // row (rows got stuck at 0 after collapse/expand)
-            sourceComponent: CommentItem {
-                id: ci
+            height: rowLoader.item ? rowLoader.item.height : 0
+            Loader {
+                id: rowLoader
+                readonly property var srcPost: model.src > 0 ? page.more[model.src - 1] : page.post
                 width: list.width
-                comment: c
-                opId: srcPost ? srcPost.creatorId : 0
-                hideImages: !!srcPost && !!srcPost.nsfw && app.settings.blurNsfw
-                threadLocked: !!srcPost && !!srcPost.locked
-                fresh: (page.previousVisit, page.isNew(c))
-                focused: !!page.focusComment && page.focusComment.id === c.id
-                collapsed: (page.stateRev, !!page.collapsed[c.id])
-                missingReplies: (page.stateRev, page.missing[c.id] || 0)
-                loadingMore: page.loadingMoreFor === c.id
-                onToggleCollapse: page.toggle(c)
-                onVoted: page.voteComment(c, newVote)
-                onReplyRequested: page.reply(c)
-                onEditRequested: page.editComment(c)
-                onDeleteRequested: page.deleteComment(c, ci)
-                onSaveRequested: page.saveComment(c)
-                onReportRequested: page.reportComment(c)
-                onRemoveRequested: page.removeComment(c)
-                onLoadMoreRequested: page.loadReplies(c)
+                property var c: (model.rev, page.items[model.i]) || U.EMPTY_COMMENT
+                active: c.id !== 0 && !(page.stateRev, page.hidden(c))
+                // no explicit height: a sized Loader would force its size onto the
+                // row (rows got stuck at 0 after collapse/expand)
+                sourceComponent: CommentItem {
+                    id: ci
+                    width: list.width
+                    comment: c
+                    opId: srcPost ? srcPost.creatorId : 0
+                    hideImages: !!srcPost && !!srcPost.nsfw && app.settings.blurNsfw
+                    threadLocked: !!srcPost && !!srcPost.locked
+                    fresh: (page.previousVisit, page.isNew(c))
+                    focused: !!page.focusComment && page.focusComment.id === c.id
+                    collapsed: (page.stateRev, !!page.collapsed[c.id])
+                    missingReplies: (page.stateRev, page.missing[c.id] || 0)
+                    loadingMore: page.loadingMoreFor === c.id
+                    onToggleCollapse: page.toggle(c)
+                    onVoted: page.voteComment(c, newVote)
+                    onReplyRequested: page.reply(c)
+                    onEditRequested: page.editComment(c)
+                    onDeleteRequested: page.deleteComment(c, ci)
+                    onSaveRequested: page.saveComment(c)
+                    onReportRequested: page.reportComment(c)
+                    onRemoveRequested: page.removeComment(c)
+                    onLoadMoreRequested: page.loadReplies(c)
+                }
             }
         }
 
@@ -710,6 +780,10 @@ Page {
         onAtYEndChanged: if (atYEnd && (count > 0 || page.source > 0)) page.loadMore()
         // Fetch the next page while 1.5 screens are still left to read.
         onContentYChanged: if ((count > 0 || page.source > 0) && contentHeight - contentY - height < height * 1.5) page.loadMore()
+        onMovementStarted: page.keepPlace = false          // you scroll: from now on the place is yours
+        onMovementEnded: placeTimer.restart()
+        onOriginYChanged: page.holdPlace()
+        onContentHeightChanged: page.holdPlace()
 
         footer: Item {
             width: list.width

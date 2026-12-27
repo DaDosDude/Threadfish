@@ -64,6 +64,57 @@ var HOSTS = [
       get: "$1/api/v1/statuses/$2", list: { path: "media_attachments", url: "url", ext: /\.(mp4|webm|mov)(\?|$)/i } }
 ]
 
+// Pictures for video pages whose post came without one (only with "Third-party videos in
+// the app" on; the card asks for the posts on screen). direct: the picture follows from the
+// address; get: the site's own lookup (JSON), the picture at "path" (with "base" in front).
+var POSTERS = [
+    { match: /^https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})/i,
+      direct: "https://i.ytimg.com/vi/$1/hqdefault.jpg" },
+    { match: /^https?:\/\/(?:www\.|player\.)?vimeo\.com\/(?:video\/|channels\/\w+\/)?(\d+)/i,
+      get: "https://vimeo.com/api/oembed.json?url=https%3A%2F%2Fvimeo.com%2F$1", path: "thumbnail_url" },
+    { match: /^https?:\/\/(?:www\.)?streamable\.com\/(?:e\/|o\/)?(\w+)/i,
+      get: "https://api.streamable.com/oembed.json?url=https%3A%2F%2Fstreamable.com%2F$1", path: "thumbnail_url" },
+    { match: /^(https?:\/\/[^\/]+)\/(?:w|videos\/watch|videos\/embed)\/([A-Za-z0-9]{22}|[0-9a-f-]{36})(?:[\/?#;]|$)/,
+      get: "$1/api/v1/videos/$2", path: "thumbnailPath", base: "$1" },
+    // Redgifs answers only with a temporary token (asked once, then reused)
+    { match: /^https?:\/\/(?:\w+\.)?redgifs\.com\/(?:watch|ifr)\/(\w+)/i, lower: true,
+      token: "https://api.redgifs.com/v2/auth/temporary",
+      get: "https://api.redgifs.com/v2/gifs/$1", path: "gif.urls.poster" }
+]
+var _tokens = {}        // token address -> { token, at }
+function hasPoster(url) {
+    for (var i = 0; i < POSTERS.length; i++) if (POSTERS[i].match.test(url || "")) return true
+    return false
+}
+// cb(pictureAddress or "")
+function poster(url, cb) {
+    for (var i = 0; i < POSTERS.length; i++) {
+        var p = POSTERS[i], m = p.match.exec(url || "")
+        if (!m) continue
+        var fill = function(t) { return t.replace(/\$(\d)/g, function(_, k) { var v = m[k] || ""; return p.lower ? v.toLowerCase() : v }) }
+        if (p.direct) { cb(fill(p.direct)); return }
+        var ask = function(token) {
+            _get(fill(p.get), token ? { Authorization: "Bearer " + token } : {}, function(err, body) {
+                var o = err ? null : _json(body)
+                var v = o ? _strings(o, p.path)[0] : ""
+                if (v && p.base && v.charAt(0) === "/") v = fill(p.base) + v
+                cb(/^https?:\/\//i.test(v || "") ? v : "")
+            })
+        }
+        if (!p.token) { ask(""); return }
+        var known = _tokens[p.token]
+        if (known && Date.now() - known.at < 3600000) { ask(known.token); return }
+        _get(p.token, {}, function(err, body) {
+            var t = err ? "" : (_strings(_json(body), "token")[0] || "")
+            if (!t) { cb(""); return }
+            _tokens[p.token] = { token: t, at: Date.now() }
+            ask(t)
+        })
+        return
+    }
+    cb("")
+}
+
 // The entry for a page address, or null.
 function find(url) {
     for (var i = 0; i < HOSTS.length; i++) {

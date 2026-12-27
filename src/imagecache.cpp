@@ -19,8 +19,11 @@ protected:
     {
         QNetworkRequest req(request);
         if (op == GetOperation) {
-            // PreferNetwork still answers from the cache while the entry is
-            // fresh (pict-rs and Lemmy send long max-age), and revalidates after.
+            // A picture once loaded comes from the disk cache, without asking the server
+            // again: pictures in posts don't change at the same address, and many servers
+            // send no lifetime, so the default (PreferNetwork) fetched them again when a
+            // post opened right after the feed had shown them.
+            req.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::PreferCache);
             req.setAttribute(QNetworkRequest::FollowRedirectsAttribute, true);
             req.setRawHeader("User-Agent", "Threadfish/" APP_VERSION " (Sailfish OS)");
         }

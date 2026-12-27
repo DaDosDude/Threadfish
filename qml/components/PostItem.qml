@@ -19,10 +19,12 @@ PaddedListItem {
     signal action(string name)
 
 
+    // the post's picture: the server's, the first one in its text, or a video site's (setting)
+    readonly property string thumb: app.postPicture(post)
     readonly property bool full: view === "cardfull"
     // cards: a link with a picture shows it large, with the site under it (List keeps the square)
     readonly property bool bigLink: view !== "list" && !mediaSrc && !isVideo && gallery.length === 0 && !!post.url
-                                    && !!post.thumbnail && app.settings.showThumbnails
+                                    && !!pi.thumb && app.settings.showThumbnails
     function openPostUrl() { if (webLink) app.openPostLink(post.url); else app.openLink(post.url) }
     // a web page (asks first in List view); not a picture, video or fediverse link, even when
     // the server calls the post a link
@@ -32,11 +34,11 @@ PaddedListItem {
     readonly property bool isImage: U.isImagePost(post)
     readonly property bool isVideo: !isImage && app.isVideoPost(post)     // a file, or a video site's page
     readonly property var gallery: post.gallery || []
-    readonly property bool bareVideo: isVideo && !post.thumbnail            // no picture: a black box
+    readonly property bool bareVideo: isVideo && !pi.thumb            // no picture: a black box
     readonly property color voteColor: post.myVote === 1 ? U.actionColor("upvote", Theme)
                                      : post.myVote === -1 ? U.actionColor("downvote", Theme) : Theme.secondaryColor
     // Big media box: images and videos (their thumbnail, if there is one).
-    readonly property string mediaSrc: isImage ? post.url : (isVideo ? (post.thumbnail || "") : "")
+    readonly property string mediaSrc: isImage ? post.url : (isVideo ? (pi.thumb || "") : "")
     readonly property string domain: post.url && !isImage && !post.gallery ? U.hostOf(post.url).replace(/^www\./, "") : ""
     // who posted it: name, flair, and @instance in grey (Settings: Show instance names)
     readonly property string authorHtml: {
@@ -130,7 +132,7 @@ PaddedListItem {
                 // which keeps delegate creation cheap while scrolling.
                 Loader {
                     id: linkThumb
-                    active: !pi.bigLink && !pi.mediaSrc && !pi.isVideo && !pi.gallery.length && (!!post.thumbnail || !!pi.domain) && app.settings.showThumbnails
+                    active: !pi.bigLink && !pi.mediaSrc && !pi.isVideo && !pi.gallery.length && (!!pi.thumb || !!pi.domain) && app.settings.showThumbnails
                     visible: active
                     anchors.right: parent.right
                     width: Theme.itemSizeExtraLarge || Theme.itemSizeLarge * 1.3
@@ -141,14 +143,14 @@ PaddedListItem {
                     clip: true
                     Image {
                         anchors.fill: parent
-                        readonly property bool shown: !pi.hideMedia && !!post.thumbnail
+                        readonly property bool shown: !pi.hideMedia && !!pi.thumb
                         visible: shown
-                        source: shown ? app.imgUrl(post.thumbnail, "thumb") : ""
+                        source: shown ? app.imgUrl(pi.thumb, "thumb") : ""
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true
                         sourceSize.width: width
                     }
-                    Icon { anchors.centerIn: parent; visible: !post.thumbnail || pi.hideMedia; source: U.kindIcon(post.kind) }
+                    Icon { anchors.centerIn: parent; visible: !pi.thumb || pi.hideMedia; source: U.kindIcon(post.kind) }
                     MouseArea { objectName: "thumbArea"; anchors.fill: parent; onClicked: pi.clicked(null) }   // the post; its link is one tap away there
                     }
                 }
@@ -163,7 +165,7 @@ PaddedListItem {
                 width: parent.width - 2 * x
                 sourceComponent: Column {
                     id: lc
-                    property real seen: app.pictureRatios[post.thumbnail] || 0
+                    property real seen: app.pictureRatios[pi.thumb] || 0
                     readonly property real ratio: pi.hideMedia ? 0.5625 : (seen || 0.5625)
                     Item {
                         width: lc.width
@@ -174,12 +176,13 @@ PaddedListItem {
                         Image {
                             anchors.fill: parent
                             visible: !pi.hideMedia
-                            source: !pi.hideMedia ? app.imgUrl(post.thumbnail, "full") : ""
+                            source: !pi.hideMedia ? app.imgUrl(pi.thumb, "full") : ""
                             fillMode: pi.view === "smallcard" ? Image.PreserveAspectCrop : Image.PreserveAspectFit
                             asynchronous: true
+                            sourceSize.width: Math.max(width, 1) * 1.5        // decoded at the size shown
                             onStatusChanged: if (status === Image.Ready && implicitWidth > 0) {
                                 var r = implicitHeight / implicitWidth
-                                app.pictureRatios[post.thumbnail] = r
+                                app.pictureRatios[pi.thumb] = r
                                 lc.seen = r
                             }
                         }
@@ -397,22 +400,22 @@ PaddedListItem {
                 clip: true
                 Image {
                     anchors.fill: parent
-                    readonly property bool shown: !pi.hideMedia && !!post.thumbnail
+                    readonly property bool shown: !pi.hideMedia && !!pi.thumb
                     visible: shown
-                    source: shown ? app.imgUrl(post.thumbnail, "thumb") : ""
+                    source: shown ? app.imgUrl(pi.thumb, "thumb") : ""
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
                     sourceSize.width: width
                 }
                 Icon {
                     anchors.centerIn: parent
-                    visible: !post.thumbnail || pi.hideMedia || pi.isVideo
+                    visible: !pi.thumb || pi.hideMedia || pi.isVideo
                     source: pi.hideMedia ? "image://theme/icon-m-warning"
                           : pi.isVideo ? "image://theme/icon-m-play" : U.kindIcon(post.kind)
                 }
                 Rectangle {                     // a link: tapping the picture opens it
                     objectName: "linkMark"
-                    visible: pi.webLink && !!post.thumbnail && !pi.hideMedia
+                    visible: pi.webLink && !!pi.thumb && !pi.hideMedia
                     anchors { right: parent.right; bottom: parent.bottom; margins: Theme.paddingSmall / 2 }
                     width: Theme.iconSizeSmall + Theme.paddingSmall; height: width
                     radius: width / 2

@@ -92,6 +92,7 @@ Dialog {
                         readonly property bool shown: !!page.val("banner")
                         visible: shown
                         source: shown ? app.imgUrl(page.val("banner"), "full") : ""
+                    sourceSize.width: Math.max(width, 1) * 1.5
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true
                         clip: true

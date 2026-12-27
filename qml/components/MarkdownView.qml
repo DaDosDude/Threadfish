@@ -53,6 +53,20 @@ Column {
                 horizontalAlignment: Image.AlignLeft
                 asynchronous: true
             }
+            // Settings → Play GIFs in comments: the moving picture over the still one (same
+            // place and size), playing while the app is in front. Off: the first frame, a tap plays it.
+            AnimatedImage {
+                id: gif
+                objectName: "textGif"
+                anchors.fill: pic
+                readonly property bool wanted: app.settings.gifsInText && ib.revealed && /\.gif(\?|$)/i.test(block.src)
+                visible: status === Image.Ready
+                source: wanted ? app.imgUrl(block.src, "full") : ""
+                fillMode: Image.PreserveAspectFit
+                horizontalAlignment: Image.AlignLeft
+                asynchronous: true
+                playing: visible && Qt.application.active
+            }
             BusyIndicator {
                 anchors.centerIn: parent
                 running: ib.revealed && pic.status === Image.Loading

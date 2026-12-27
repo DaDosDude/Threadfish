@@ -80,6 +80,7 @@ ApplicationWindow {
         property bool loopVideos: true
         property bool thirdPartyVideos: false   // play videos from other sites' pages in the app (contacts that site)
         property bool colorEmoji: true          // emoji as colour pictures; off: Sailfish's own font
+        property bool gifsInText: false         // GIFs inside comments and post text play (off: first frame, tap to play)
     }
     property alias settings: settingsGroup
 
@@ -417,6 +418,8 @@ ApplicationWindow {
             if (p.backgroundColor !== undefined) p.backgroundColor = pageBackground
     }
     onPageBackgroundChanged: applyBackground()
+    // kept posts belong to one server: a post number means something else elsewhere
+    Connections { target: api; onAccountChanged: app.forgetPosts() }
     Connections { target: pageStack; onCurrentPageChanged: app.applyBackground() }
 
     property Item rootFeed: null            // the main feed at the bottom of the stack
@@ -486,6 +489,26 @@ ApplicationWindow {
         else openHostedVideo(p.url, p.title)
     }
     property var _hosted: ({})          // page address -> { video, at }: links expire, so kept 20 min
+    // The picture of a post that has a link: the server's; else the first picture in its own
+    // text (free: it came with the post); else, for a video page, the video site's (setting).
+    function postPicture(post) {
+        if (!post) return ""
+        if (post.thumbnail) return post.thumbnail
+        if (!post.url) return ""
+        return (post.body ? markdown.firstImage(post.body) : "") || videoPoster(post.url)
+    }
+    // A picture for a video post without one, from the video site (Third-party videos on):
+    // page address -> picture ("" while asking or when there is none). Asked once per address.
+    property var _posters: ({})
+    property int postersRev: 0
+    function videoPoster(url) {
+        postersRev
+        if (!settings.thirdPartyVideos || !url || !MediaHosts.hasPoster(url)) return ""
+        if (_posters[url] !== undefined) return _posters[url]
+        _posters[url] = ""
+        MediaHosts.poster(url, function(pic) { if (pic) { _posters[url] = pic; postersRev++ } })
+        return _posters[url]        // known at once when it follows from the address (YouTube)
+    }
     function resolveHosted(url, cb) {
         if (!settings.thirdPartyVideos) { cb("not_allowed"); return }
         var known = _hosted[url]
@@ -569,6 +592,30 @@ ApplicationWindow {
             if (done) done()
         })
     }
+    // Posts you opened, up to 10 MB in memory (gone after a restart; the oldest go first): the
+    // post and the comments loaded so far ("snap"), and where you were ({ commentId } or { y }).
+    // Opening one again shows it as it was, without asking the server; Refresh loads it fresh.
+    readonly property int keptPostsBytes: 10 * 1024 * 1024
+    property var postPlaces: ({})
+    property var _placeOrder: []
+    function setPostPlace(postId, place) { keepPost(postId, { place: place }) }
+    function keepPost(postId, fields) {
+        var o = _placeOrder.filter(function(id) { return id !== postId })
+        var v = postPlaces[postId] || {}
+        for (var k in fields) v[k] = fields[k]
+        if (fields.snap) v.bytes = JSON.stringify(fields.snap).length * 2      // UTF-16 in memory
+        postPlaces[postId] = v
+        o.push(postId)
+        var total = 0
+        for (var i = 0; i < o.length; i++) total += (postPlaces[o[i]] && postPlaces[o[i]].bytes) || 0
+        while (total > keptPostsBytes && o.length > 1) {
+            var gone = o.shift()
+            total -= (postPlaces[gone] && postPlaces[gone].bytes) || 0
+            delete postPlaces[gone]
+        }
+        _placeOrder = o
+    }
+    function forgetPosts() { postPlaces = {}; _placeOrder = [] }       // tests; and account switches
     // Names of people by id, looked up once (who made a PieFed feed).
     property var personNames: ({})
     // Heights of pictures whose size the server didn't tell, once seen.
@@ -666,7 +713,7 @@ ApplicationWindow {
         "postView", "inboxShowRead", "solidBackground", "markReadOnScroll", "showUpvotePercent", "commentNavButton", "fontScale",
         "filterKeywords", "filterCommunities", "imageQuality", "autoplaySlides", "muteVideos", "loopVideos", "thirdPartyVideos", "colorEmoji",
         "hideBots", "collapseReplies", "showAvatars", "showInstanceNames", "filterCommentKeywords", "rememberCommunitySort",
-        "openLinksWith", "confirmDiscard", "haptics", "upvoteOnSave", "askUnsave", "askOpenLink", "hideMicroblogs"]
+        "openLinksWith", "confirmDiscard", "haptics", "upvoteOnSave", "askUnsave", "askOpenLink", "hideMicroblogs", "gifsInText"]
     function exportableSettings() {
         var out = {}
         for (var i = 0; i < settingKeys.length; i++) out[settingKeys[i]] = settingsGroup[settingKeys[i]]
@@ -712,7 +759,8 @@ ApplicationWindow {
     // ---- unread polling + system notifications ----
     Timer {
         interval: Math.max(1, settings.pollMinutes) * 60 * 1000
-        running: api.loggedIn
+        // in the background only for notifications; coming back checks at once anyway
+        running: api.loggedIn && (Qt.application.active || settings.notifications)
         repeat: true
         triggeredOnStart: true
         onTriggered: { api.refreshUnread(); api.checkNotifications(Qt.application.active) }     // the cover counts all accounts

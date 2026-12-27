@@ -170,4 +170,6 @@ Page {
     }
 
     onStatusChanged: if (status === PageStatus.Deactivating) video.pause()
+    // nobody watches a video in the background: pause, play continues it
+    Connections { target: Qt.application; onActiveChanged: if (!Qt.application.active) video.pause() }
 }

@@ -25,9 +25,10 @@ Sailfish OS 5.1 or later, on a 64-bit phone (aarch64).
 - Five ways to see a feed: small, medium and full cards, a compact list, or full-screen slides
 - Link pictures shown large with the site under them; a sort of their own for All, Local, Subscribed and communities
 - Vote, save and more right under every card; tap a comment for its buttons, long press to hide it
-- Galleries you swipe through in the feed, GIFs, and videos that play in the app
+- Galleries you swipe through in the feed, GIFs (also in comments, a setting), and videos that play in the app
 - Image viewer with zoom; save or share a picture
-- Comments with coloured depth lines, collapse, and a button to jump to the next thread
+- Comments with coloured depth lines, a long press to hide a thread, and a button to jump to the next thread
+- Posts you opened come back instantly and where you left them; Refresh loads them fresh
 - The comments of cross-posts together under one post, and new comments highlighted when you come back to a thread
 - Keyword and community filters, hide read posts, NSFW hidden until you tap
 - The last feed opens at once, also offline
@@ -67,7 +68,8 @@ Sailfish OS 5.1 or later, on a 64-bit phone (aarch64).
 - Threadfish connects to the servers you log in to or browse, and to wherever the pictures and videos in posts are hosted.
 - Web links open in the browser, or on a private page in the app that keeps nothing (a setting).
 - Videos from sites such as Streamable, Vimeo or PeerTube open in the browser. Playing them in the app is a setting, off by
-  default, because the app then contacts those sites.
+  default, because the app then contacts those sites; with it on, it also asks them for the picture of a video post that
+  came without one (YouTube's needs no request).
 - Logins are stored encrypted on your phone, in Threadfish's own space, never as readable text. The key is on the phone as
   well, so someone with full access to its files could still get at them. Use a screen lock, and log out on the website
   if you lose your phone.

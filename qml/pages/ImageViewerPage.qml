@@ -113,7 +113,7 @@ Page {
                 // Never cleared and never switched from inside its own signal:
                 // destroying the QMovie while it reports its status crashed Qt 5.6.
                 source: page.source
-                playing: !page.still
+                playing: !page.still && Qt.application.active
                 asynchronous: true
                 fillMode: Image.PreserveAspectFit
                 smooth: !flick.moving

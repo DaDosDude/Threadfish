@@ -1,5 +1,5 @@
 TARGET = harbour-threadfish
-VERSION = 0.8.11
+VERSION = 0.8.12
 
 CONFIG += sailfishapp c++11
 QT += network qml dbus
@@ -31,10 +31,12 @@ HEADERS += \
     src/markdown.h \
     src/emoji.h \
     src/tokenstore.h \
-    src/imagecache.h
+    src/imagecache.h \
+    src/logbuffer.h
 
 SOURCES += \
     src/main.cpp \
+    src/logbuffer.cpp \
     src/tokenstore.cpp \
     src/imagecache.cpp \
     src/webpplugin.cpp \
